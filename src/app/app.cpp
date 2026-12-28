@@ -36,6 +36,12 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) 
         m_settings.lastAttachEpochSec = 0;
         m_settings.crashGuardTripped = false;
         SaveSettings(m_settings);
+    } else if (!m_settings.crashGuardTripped && m_settings.crashCount > 0 && m_settings.lastAttachEpochSec > 0) {
+        const uint64_t now = CurrentEpochSeconds();
+        if (now >= m_settings.lastAttachEpochSec && (now - m_settings.lastAttachEpochSec) > kCrashWindowSeconds) {
+            m_settings.crashCount = 0;
+            SaveSettings(m_settings);
+        }
     }
 
     m_logger.SetEnabled(m_settings.enableLogging);
@@ -213,13 +219,21 @@ void FixTBApp::HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& /*mo
 }
 
 void FixTBApp::HandleTaskbarCreated() {
-    m_logger.Log(L"TaskbarCreated received.");
+    const DWORD currentPid = ExplorerInjector::FindExplorerPid();
+    m_logger.Log(L"TaskbarCreated received (currentExplorerPid=%lu, lastAttachedPid=%lu).",
+                 currentPid, m_lastAttachedPid);
     m_tray.Create(m_hwnd, L"FixTB");
     UpdateTrayTooltip();
     m_monitors.RefreshMonitors();
 
     if (m_settings.crashGuardTripped) {
         m_logger.Log(L"Crash guard tripped; ignoring TaskbarCreated.");
+        return;
+    }
+
+    // Ignore duplicate TaskbarCreated broadcasts when explorer.exe did not actually restart
+    if (currentPid != 0 && m_lastAttachedPid != 0 && currentPid == m_lastAttachedPid) {
+        m_logger.Log(L"Explorer PID unchanged; ignoring non-restart TaskbarCreated.");
         return;
     }
 

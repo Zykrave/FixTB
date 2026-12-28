@@ -16,7 +16,7 @@ Lightweight Windows 11 (x64) taskbar styling app written in original C++20 under
 ## Windows 11 Build Support
 FixTB checks for Windows 11 (`build >= 22000`) and exits safely with a message on unsupported builds.
 
-- **Tested builds:** *None verified yet — awaiting user test report with exact Windows 11 build number.*
+- **Target build under test:** Windows 11 26H2 (Build `26300.10253`) — verification in progress.
 - **Other Windows 11 builds (`>= 22000`):** Untested. Because Windows 11 can rename internal taskbar XAML elements across feature updates, visual styling may need adjustments for untested builds.
 
 ## Safety & Crash-Loop Guard
