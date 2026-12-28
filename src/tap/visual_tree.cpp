@@ -137,44 +137,53 @@ Brush CreateBrushForStyle(const TaskbarStyle& style, ElementRole role, BoundedLo
     }
 }
 
-ScaleTransform EnsureScaleTransform(const UIElement& elem) {
-    if (auto existing = elem.RenderTransform().try_as<ScaleTransform>()) {
+CompositeTransform EnsureCompositeTransform(const UIElement& elem) {
+    if (auto existing = elem.RenderTransform().try_as<CompositeTransform>()) {
         return existing;
     }
-    ScaleTransform st;
-    st.ScaleX(1.0);
-    st.ScaleY(1.0);
-    elem.RenderTransformOrigin(Point{ 0.5f, 0.5f });
-    elem.RenderTransform(st);
-    return st;
+    CompositeTransform ct;
+    ct.ScaleX(1.0);
+    ct.ScaleY(1.0);
+    ct.TranslateY(0.0);
+    elem.RenderTransformOrigin(Point{ 0.5f, 0.85f });
+    elem.RenderTransform(ct);
+    return ct;
 }
 
-void AnimateScale(const UIElement& elem, double targetScale) {
+void AnimateWaveTransform(const UIElement& elem, double targetScale, double targetTranslateY, int durationMs) {
     try {
-        ScaleTransform st = EnsureScaleTransform(elem);
+        CompositeTransform ct = EnsureCompositeTransform(elem);
 
         CubicEase ease;
         ease.EasingMode(EasingMode::EaseOut);
 
-        const Duration duration = DurationHelper::FromTimeSpan(std::chrono::milliseconds(120));
+        const Duration duration = DurationHelper::FromTimeSpan(std::chrono::milliseconds(durationMs));
 
         DoubleAnimation animX;
         animX.To(targetScale);
         animX.Duration(duration);
         animX.EasingFunction(ease);
-        Storyboard::SetTarget(animX, st);
+        Storyboard::SetTarget(animX, ct);
         Storyboard::SetTargetProperty(animX, L"ScaleX");
 
         DoubleAnimation animY;
         animY.To(targetScale);
         animY.Duration(duration);
         animY.EasingFunction(ease);
-        Storyboard::SetTarget(animY, st);
+        Storyboard::SetTarget(animY, ct);
         Storyboard::SetTargetProperty(animY, L"ScaleY");
+
+        DoubleAnimation animTY;
+        animTY.To(targetTranslateY);
+        animTY.Duration(duration);
+        animTY.EasingFunction(ease);
+        Storyboard::SetTarget(animTY, ct);
+        Storyboard::SetTargetProperty(animTY, L"TranslateY");
 
         Storyboard sb;
         sb.Children().Append(animX);
         sb.Children().Append(animY);
+        sb.Children().Append(animTY);
         sb.Begin();
     } catch (...) {
     }
@@ -424,9 +433,10 @@ void VisualTreeManager::ApplyStartButton(const TrackedElement& entry, const Shar
             if (state.startColorizerEnabled) {
                 const double opacity = static_cast<double>(state.startA) / 255.0;
                 ui.Opacity(opacity);
-                ScaleTransform st = EnsureScaleTransform(ui);
-                st.ScaleX(scale);
-                st.ScaleY(scale);
+                CompositeTransform ct = EnsureCompositeTransform(ui);
+                ct.ScaleX(scale);
+                ct.ScaleY(scale);
+                ct.TranslateY(0.0);
             } else if (entry.hasOriginalTransform) {
                 ui.Opacity(entry.originalOpacity);
                 ui.RenderTransform(entry.originalTransform);
@@ -451,6 +461,103 @@ void VisualTreeManager::ApplyStartButton(const TrackedElement& entry, const Shar
     }
 }
 
+void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEntering) {
+    struct DockNode {
+        InstanceHandle handle = 0;
+        UIElement ui{ nullptr };
+        double centerX = 0.0;
+        double baseScale = 1.0;
+    };
+
+    double hoverFactor = 1.25;
+    std::vector<DockNode> nodes;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        hoverFactor = m_dockHoverFactor;
+
+        if (isEntering) {
+            m_hoveredHandle = hoveredHandle;
+        } else {
+            if (m_hoveredHandle != hoveredHandle) {
+                // Pointer already moved onto another icon; avoid flickering back to rest.
+                return;
+            }
+            m_hoveredHandle = 0;
+        }
+
+        for (const auto& kv : m_elements) {
+            if (kv.second.role != ElementRole::DockButton && kv.second.role != ElementRole::StartButton) {
+                continue;
+            }
+            auto live = kv.second.object.get();
+            if (!live) {
+                continue;
+            }
+            auto ui = live.try_as<UIElement>();
+            if (!ui) {
+                continue;
+            }
+            nodes.push_back(DockNode{ kv.first, ui, 0.0, kv.second.baseScale });
+        }
+    }
+
+    if (nodes.empty()) {
+        return;
+    }
+
+    if (!isEntering) {
+        for (const auto& node : nodes) {
+            AnimateWaveTransform(node.ui, node.baseScale, 0.0, 220);
+        }
+        return;
+    }
+
+    // Compute horizontal center of each button relative to the root visual.
+    // Smooth water-ripple falloff uses physical horizontal distance so neighboring
+    // icons glide together instead of popping one by one.
+    double hoveredX = 0.0;
+    bool foundHovered = false;
+    double refWidth = 44.0;
+
+    for (auto& node : nodes) {
+        try {
+            if (auto fe = node.ui.try_as<FrameworkElement>()) {
+                const double w = fe.ActualWidth();
+                if (w > 8.0 && w < 120.0) {
+                    refWidth = w;
+                }
+                const auto pt = fe.TransformToVisual(nullptr).TransformPoint(Point{ static_cast<float>(w * 0.5), 0.0f });
+                node.centerX = pt.X;
+                if (node.handle == hoveredHandle) {
+                    hoveredX = node.centerX;
+                    foundHovered = true;
+                }
+            }
+        } catch (...) {
+        }
+    }
+
+    const double maxDelta = std::max(0.05, hoverFactor - 1.0);
+    // Gaussian spread across ~1.65 icon widths for a soft liquid wave.
+    const double sigma = std::max(28.0, refWidth * 1.45);
+
+    for (const auto& node : nodes) {
+        double influence = 0.0;
+        if (node.handle == hoveredHandle) {
+            influence = 1.0;
+        } else if (foundHovered) {
+            const double dist = std::fabs(node.centerX - hoveredX);
+            if (dist < sigma * 2.6) {
+                influence = std::exp(-(dist * dist) / (2.0 * sigma * sigma));
+            }
+        }
+
+        const double targetScale = node.baseScale * (1.0 + maxDelta * influence);
+        const double targetLift = -5.0 * influence;
+        AnimateWaveTransform(node.ui, targetScale, targetLift, 190);
+    }
+}
+
 void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const SharedState& state) {
     auto obj = entry.object.get();
     if (!obj) {
@@ -472,48 +579,19 @@ void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const Sh
             return;
         }
 
+        m_dockHoverFactor = hoverFactor;
         it->second.hoverScale = it->second.baseScale * hoverFactor;
 
         if (wantEnabled && !it->second.hasPointerHooks) {
             const InstanceHandle h = entry.handle;
             it->second.pointerEnteredToken = ui.PointerEntered(
                 PointerEventHandler([this, h](winrt::Windows::Foundation::IInspectable const&, PointerRoutedEventArgs const&) {
-                    winrt::weak_ref<DependencyObject> weak{};
-                    double target = 1.25;
-                    {
-                        std::lock_guard<std::mutex> lk(m_mutex);
-                        auto found = m_elements.find(h);
-                        if (found == m_elements.end()) {
-                            return;
-                        }
-                        weak = found->second.object;
-                        target = found->second.hoverScale;
-                    }
-                    if (auto live = weak.get()) {
-                        if (auto elem = live.try_as<UIElement>()) {
-                            AnimateScale(elem, target);
-                        }
-                    }
+                    UpdateDockWave(h, true);
                 }));
 
             it->second.pointerExitedToken = ui.PointerExited(
                 PointerEventHandler([this, h](winrt::Windows::Foundation::IInspectable const&, PointerRoutedEventArgs const&) {
-                    winrt::weak_ref<DependencyObject> weak{};
-                    double rest = 1.0;
-                    {
-                        std::lock_guard<std::mutex> lk(m_mutex);
-                        auto found = m_elements.find(h);
-                        if (found == m_elements.end()) {
-                            return;
-                        }
-                        weak = found->second.object;
-                        rest = found->second.baseScale;
-                    }
-                    if (auto live = weak.get()) {
-                        if (auto elem = live.try_as<UIElement>()) {
-                            AnimateScale(elem, rest);
-                        }
-                    }
+                    UpdateDockWave(h, false);
                 }));
 
             it->second.hasPointerHooks = true;

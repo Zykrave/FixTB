@@ -84,11 +84,14 @@ private:
     void ApplyBackground(const TrackedElement& entry, const TaskbarStyle& style);
     void ApplyStartButton(const TrackedElement& entry, const SharedState& state);
     void ApplyDockAnimation(const TrackedElement& entry, const SharedState& state);
+    void UpdateDockWave(InstanceHandle hoveredHandle, bool isEntering);
     void RestoreElement(const TrackedElement& entry);
 
     BoundedLogger& m_logger;
     std::mutex m_mutex;
     std::unordered_map<InstanceHandle, TrackedElement> m_elements;
+    InstanceHandle m_hoveredHandle = 0;
+    double m_dockHoverFactor = 1.25;
 };
 
 } // namespace fixtb
