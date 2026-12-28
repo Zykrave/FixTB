@@ -54,10 +54,14 @@ BOOL CALLBACK EnumSecondaryTaskbarProc(HWND hwnd, LPARAM lParam) {
 
 struct EnumMaxContext {
     std::unordered_set<HMONITOR> maximizedMonitors;
+    HWND excludeHwnd = nullptr;
 };
 
 BOOL CALLBACK EnumWindowsForMaxProc(HWND hwnd, LPARAM lParam) {
     auto* ctx = reinterpret_cast<EnumMaxContext*>(lParam);
+    if (ctx->excludeHwnd && hwnd == ctx->excludeHwnd) {
+        return TRUE;
+    }
     if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
         return TRUE;
     }
@@ -158,8 +162,9 @@ void MonitorTracker::RefreshMonitors() {
     RecalculateMaximizedState(true);
 }
 
-void MonitorTracker::RecalculateMaximizedState(bool forceCallback) {
+void MonitorTracker::RecalculateMaximizedState(bool forceCallback, HWND excludeHwnd) {
     EnumMaxContext ctx;
+    ctx.excludeHwnd = excludeHwnd;
     EnumWindows(EnumWindowsForMaxProc, reinterpret_cast<LPARAM>(&ctx));
 
     bool changed = forceCallback;
@@ -214,11 +219,20 @@ void MonitorTracker::HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG 
     }
 
     if (event == EVENT_OBJECT_DESTROY) {
-        RecalculateMaximizedState(false);
+        RecalculateMaximizedState(false, hwnd);
         return;
     }
 
     if (!IsRelevantMaximizedWindow(hwnd)) {
+        return;
+    }
+
+    if (event == EVENT_SYSTEM_MINIMIZESTART ||
+        event == EVENT_OBJECT_HIDE ||
+        event == EVENT_OBJECT_CLOAKED) {
+        // Windows may fire these before updating IsIconic/IsWindowVisible/DWMWA_CLOAKED,
+        // so exclude the transitioning window immediately.
+        RecalculateMaximizedState(false, hwnd);
         return;
     }
 
@@ -229,7 +243,7 @@ void MonitorTracker::HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG 
         }
     }
 
-    RecalculateMaximizedState(false);
+    RecalculateMaximizedState(false, nullptr);
 }
 
 } // namespace fixtb

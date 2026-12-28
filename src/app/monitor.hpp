@@ -27,7 +27,7 @@ public:
     void Stop();
 
     void RefreshMonitors();
-    void RecalculateMaximizedState(bool forceCallback = false);
+    void RecalculateMaximizedState(bool forceCallback = false, HWND excludeHwnd = nullptr);
 
     const std::vector<TaskbarMonitorInfo>& GetMonitors() const { return m_monitors; }
 
