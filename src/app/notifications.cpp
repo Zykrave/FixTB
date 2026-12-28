@@ -1,6 +1,7 @@
 #include "notifications.hpp"
 #include "logger.hpp"
 
+#include <dwmapi.h>
 #include <cmath>
 #include <cwchar>
 #include <thread>
@@ -61,42 +62,45 @@ void NotificationPlacer::Configure(NotifyCorner corner, NotifyMonitor monitor, N
     }
 
     s_instance = this;
+    const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    if (!m_createHook) {
+        m_createHook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, nullptr, &NotificationPlacer::WinEventProc, 0, 0, flags);
+    }
     if (!m_showHook) {
-        m_showHook = SetWinEventHook(
-            EVENT_OBJECT_SHOW,
-            EVENT_OBJECT_SHOW,
-            nullptr,
-            &NotificationPlacer::WinEventProc,
-            0, 0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        m_showHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, &NotificationPlacer::WinEventProc, 0, 0, flags);
+    }
+    if (!m_hideHook) {
+        m_hideHook = SetWinEventHook(EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE, nullptr, &NotificationPlacer::WinEventProc, 0, 0, flags);
     }
     if (!m_moveHook) {
-        m_moveHook = SetWinEventHook(
-            EVENT_OBJECT_LOCATIONCHANGE,
-            EVENT_OBJECT_LOCATIONCHANGE,
-            nullptr,
-            &NotificationPlacer::WinEventProc,
-            0, 0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        m_moveHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, &NotificationPlacer::WinEventProc, 0, 0, flags);
     }
 }
 
 void NotificationPlacer::Stop() {
-    if (m_showHook) {
-        UnhookWinEvent(m_showHook);
-        m_showHook = nullptr;
-    }
-    if (m_moveHook) {
-        UnhookWinEvent(m_moveHook);
-        m_moveHook = nullptr;
+    if (m_createHook) { UnhookWinEvent(m_createHook); m_createHook = nullptr; }
+    if (m_showHook)   { UnhookWinEvent(m_showHook);   m_showHook = nullptr; }
+    if (m_hideHook)   { UnhookWinEvent(m_hideHook);   m_hideHook = nullptr; }
+    if (m_moveHook)   { UnhookWinEvent(m_moveHook);   m_moveHook = nullptr; }
+    {
+        std::lock_guard<std::mutex> lock(m_animMutex);
+        m_toasts.clear();
     }
     if (s_instance == this) {
         s_instance = nullptr;
     }
 }
 
-bool NotificationPlacer::IsToastWindow(HWND hwnd) {
-    if (!hwnd || !IsWindowVisible(hwnd) || IsZoomed(hwnd) || IsIconic(hwnd)) {
+void NotificationPlacer::DisableDwmTransitions(HWND hwnd) {
+    const BOOL disabled = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled, sizeof(disabled));
+}
+
+bool NotificationPlacer::IsToastWindow(HWND hwnd, bool requireVisible) {
+    if (!hwnd || !IsWindow(hwnd) || IsZoomed(hwnd) || IsIconic(hwnd)) {
+        return false;
+    }
+    if (requireVisible && !IsWindowVisible(hwnd)) {
         return false;
     }
     if (GetAncestor(hwnd, GA_ROOT) != hwnd) {
@@ -151,6 +155,90 @@ HMONITOR NotificationPlacer::ResolveTargetMonitor(NotifyMonitor target) {
     return MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
 }
 
+void NotificationPlacer::ComputePositions(
+    const MONITORINFO& mi,
+    int w,
+    int h,
+    int marginX,
+    int marginY,
+    NotifyAnimation effective,
+    int& startX,
+    int& startY,
+    int& endX,
+    int& endY) const {
+    // Resting (end) position anchored strictly to the selected monitor's rcWork edges.
+    switch (m_corner) {
+    case NotifyCorner::TopLeft:
+        endX = mi.rcWork.left + marginX;
+        endY = mi.rcWork.top + marginY;
+        break;
+    case NotifyCorner::TopRight:
+        endX = mi.rcWork.right - w - marginX;
+        endY = mi.rcWork.top + marginY;
+        break;
+    case NotifyCorner::BottomLeft:
+        endX = mi.rcWork.left + marginX;
+        endY = mi.rcWork.bottom - h - marginY;
+        break;
+    case NotifyCorner::BottomRight:
+    default:
+        endX = mi.rcWork.right - w - marginX;
+        endY = mi.rcWork.bottom - h - marginY;
+        break;
+    }
+
+    // Hidden starting coordinate anchored completely off-screen outside the outer edge.
+    startX = endX;
+    startY = endY;
+    switch (effective) {
+    case NotifyAnimation::FromLeft:
+        startX = mi.rcWork.left - w;
+        break;
+    case NotifyAnimation::FromRight:
+        startX = mi.rcWork.right;
+        break;
+    case NotifyAnimation::FromTop:
+        startY = mi.rcWork.top - h;
+        break;
+    case NotifyAnimation::FromBottom:
+        startY = mi.rcWork.bottom;
+        break;
+    case NotifyAnimation::None:
+    default:
+        break;
+    }
+}
+
+void NotificationPlacer::StartSlide(HWND hwnd, int fromX, int fromY, int toX, int toY, uint64_t gen, bool isDismiss) {
+    std::thread([this, hwnd, fromX, fromY, toX, toY, gen, isDismiss]() {
+        constexpr int kSteps = 14;
+        constexpr DWORD kFrameMs = 13;
+        for (int i = 1; i <= kSteps; ++i) {
+            if (!IsWindow(hwnd)) {
+                return;
+            }
+            if (!isDismiss) {
+                std::lock_guard<std::mutex> lock(m_animMutex);
+                auto it = m_toasts.find(hwnd);
+                if (it == m_toasts.end() || it->second.generation != gen) {
+                    return;
+                }
+            }
+
+            const float t = static_cast<float>(i) / static_cast<float>(kSteps);
+            const float inv = 1.0f - t;
+            // Ease-out cubic for entrance; ease-in cubic for dismiss reverse slide.
+            const float eased = isDismiss ? (t * t * t) : (1.0f - inv * inv * inv);
+            const int cx = fromX + static_cast<int>(std::round((toX - fromX) * eased));
+            const int cy = fromY + static_cast<int>(std::round((toY - fromY) * eased));
+            SetWindowPos(hwnd, nullptr, cx, cy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+            if (i < kSteps) {
+                Sleep(kFrameMs);
+            }
+        }
+    }).detach();
+}
+
 void CALLBACK NotificationPlacer::WinEventProc(
     HWINEVENTHOOK /*hook*/,
     DWORD event,
@@ -169,11 +257,29 @@ void NotificationPlacer::HandleWindowEvent(DWORD event, HWND hwnd) {
     if (m_repositioning || m_corner == NotifyCorner::Default) {
         return;
     }
-    if (!IsToastWindow(hwnd)) {
+
+    // Reverse slide on dismiss back toward Start X/Y.
+    if (event == EVENT_OBJECT_HIDE) {
+        ToastAnimRecord rec{};
+        {
+            std::lock_guard<std::mutex> lock(m_animMutex);
+            auto it = m_toasts.find(hwnd);
+            if (it == m_toasts.end() || it->second.dismissing) {
+                return;
+            }
+            it->second.dismissing = true;
+            it->second.generation = m_nextGen.fetch_add(1, std::memory_order_relaxed);
+            rec = it->second;
+            m_toasts.erase(it);
+        }
+        if (rec.startX != rec.endX || rec.startY != rec.endY) {
+            StartSlide(hwnd, rec.endX, rec.endY, rec.startX, rec.startY, rec.generation, true);
+        }
         return;
     }
 
-    if (event == EVENT_OBJECT_LOCATIONCHANGE && hwnd == m_lastAnimatedHwnd) {
+    const bool isCreate = (event == EVENT_OBJECT_CREATE);
+    if (!IsToastWindow(hwnd, !isCreate)) {
         return;
     }
 
@@ -192,36 +298,8 @@ void NotificationPlacer::HandleWindowEvent(DWORD event, HWND hwnd) {
     const int h = rc.bottom - rc.top;
 
     const UINT dpi = GetDpiForWindow(hwnd);
-    const int margin = (dpi > 0) ? MulDiv(12, static_cast<int>(dpi), 96) : 12;
-
-    int x = mi.rcWork.right - w - margin;
-    int y = mi.rcWork.bottom - h - margin;
-
-    switch (m_corner) {
-    case NotifyCorner::TopLeft:
-        x = mi.rcWork.left + margin;
-        y = mi.rcWork.top + margin;
-        break;
-    case NotifyCorner::TopRight:
-        x = mi.rcWork.right - w - margin;
-        y = mi.rcWork.top + margin;
-        break;
-    case NotifyCorner::BottomLeft:
-        x = mi.rcWork.left + margin;
-        y = mi.rcWork.bottom - h - margin;
-        break;
-    case NotifyCorner::BottomRight:
-        x = mi.rcWork.right - w - margin;
-        y = mi.rcWork.bottom - h - margin;
-        break;
-    case NotifyCorner::Default:
-    default:
-        return;
-    }
-
-    if (rc.left == x && rc.top == y) {
-        return;
-    }
+    const int marginX = (dpi > 0) ? MulDiv(12, static_cast<int>(dpi), 96) : 12;
+    const int marginY = (dpi > 0) ? MulDiv(12, static_cast<int>(dpi), 96) : 12;
 
     NotifyAnimation effective = m_animation;
     if (effective == NotifyAnimation::Auto) {
@@ -230,54 +308,55 @@ void NotificationPlacer::HandleWindowEvent(DWORD event, HWND hwnd) {
             : NotifyAnimation::FromRight;
     }
 
-    if (event == EVENT_OBJECT_SHOW && effective != NotifyAnimation::None) {
-        int startX = x;
-        int startY = y;
-        const int offscreenPad = (dpi > 0) ? MulDiv(16, static_cast<int>(dpi), 96) : 16;
+    int startX = 0, startY = 0, endX = 0, endY = 0;
+    ComputePositions(mi, w, h, marginX, marginY, effective, startX, startY, endX, endY);
 
-        switch (effective) {
-        case NotifyAnimation::FromLeft:   startX = mi.rcWork.left - w - offscreenPad; break;
-        case NotifyAnimation::FromRight:  startX = mi.rcWork.right + offscreenPad;    break;
-        case NotifyAnimation::FromTop:    startY = mi.rcWork.top - h - offscreenPad;  break;
-        case NotifyAnimation::FromBottom: startY = mi.rcWork.bottom + offscreenPad;   break;
-        default: break;
-        }
-
-        m_lastAnimatedHwnd = hwnd;
+    // Pre-position before first frame & disable Windows' built-in toast transition
+    // so it never flashes or slides in from the opposite edge.
+    if (isCreate) {
+        DisableDwmTransitions(hwnd);
         m_repositioning = true;
-        SetWindowPos(hwnd, nullptr, startX, startY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(hwnd, nullptr, startX, startY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
         m_repositioning = false;
-
-        // One-shot smooth ease-out slide thread (exits after ~180 ms; zero idle overhead).
-        std::thread([hwnd, startX, startY, x, y]() {
-            constexpr int kSteps = 12;
-            constexpr DWORD kFrameMs = 15;
-            for (int i = 1; i <= kSteps; ++i) {
-                if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) {
-                    return;
-                }
-                const float t = static_cast<float>(i) / static_cast<float>(kSteps);
-                const float inv = 1.0f - t;
-                const float eased = 1.0f - inv * inv * inv; // cubic ease-out
-                const int cx = startX + static_cast<int>(std::round((x - startX) * eased));
-                const int cy = startY + static_cast<int>(std::round((y - startY) * eased));
-                SetWindowPos(hwnd, nullptr, cx, cy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                if (i < kSteps) {
-                    Sleep(kFrameMs);
-                }
-            }
-        }).detach();
-    } else {
-        m_repositioning = true;
-        SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        m_repositioning = false;
+        return;
     }
 
+    if (event == EVENT_OBJECT_LOCATIONCHANGE) {
+        std::lock_guard<std::mutex> lock(m_animMutex);
+        if (m_toasts.find(hwnd) != m_toasts.end()) {
+            // Already tracking/animating this toast; ignore location noise.
+            return;
+        }
+    }
+
+    // Show event (or untracked toast) -> anchor off-screen at Start X/Y and slide to End X/Y.
+    DisableDwmTransitions(hwnd);
+
+    if (effective == NotifyAnimation::None) {
+        m_repositioning = true;
+        SetWindowPos(hwnd, nullptr, endX, endY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+        m_repositioning = false;
+        return;
+    }
+
+    const uint64_t gen = m_nextGen.fetch_add(1, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(m_animMutex);
+        m_toasts[hwnd] = ToastAnimRecord{ startX, startY, endX, endY, gen, false };
+    }
+
+    m_repositioning = true;
+    SetWindowPos(hwnd, nullptr, startX, startY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    m_repositioning = false;
+
+    StartSlide(hwnd, startX, startY, endX, endY, gen, false);
+
     if (m_logger) {
-        m_logger->Log(L"Repositioned toast notification to (%d, %d) corner=%u anim=%u",
-                      x, y,
+        m_logger->Log(L"Toast slide (%d,%d)->(%d,%d) corner=%u anim=%u rcWork=(%ld,%ld-%ld,%ld)",
+                      startX, startY, endX, endY,
                       static_cast<unsigned int>(m_corner),
-                      static_cast<unsigned int>(effective));
+                      static_cast<unsigned int>(effective),
+                      mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom);
     }
 }
 
