@@ -40,22 +40,35 @@ bool TaskbarVolumeControl::SetEnabled(bool enabled, BoundedLogger* logger) {
     return true;
 }
 
-bool TaskbarVolumeControl::IsPointOverTaskbar(POINT pt) {
-    HWND hwnd = WindowFromPoint(pt);
-    if (!hwnd) {
-        return false;
-    }
-    HWND root = GetAncestor(hwnd, GA_ROOT);
-    if (!root) {
-        root = hwnd;
-    }
+namespace {
 
+struct TaskbarHitTest {
+    POINT pt{};
+    bool hit = false;
+};
+
+BOOL CALLBACK EnumTaskbarsForHitProc(HWND hwnd, LPARAM lParam) {
+    auto* test = reinterpret_cast<TaskbarHitTest*>(lParam);
     wchar_t cls[64]{};
-    if (GetClassNameW(root, cls, _countof(cls)) <= 0) {
-        return false;
+    if (GetClassNameW(hwnd, cls, _countof(cls)) <= 0) {
+        return TRUE;
     }
-    return wcscmp(cls, L"Shell_TrayWnd") == 0 ||
-           wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0;
+    if (wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
+        RECT rc{};
+        if (GetWindowRect(hwnd, &rc) && PtInRect(&rc, test->pt)) {
+            test->hit = true;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+} // namespace
+
+bool TaskbarVolumeControl::IsPointOverTaskbar(POINT pt) {
+    TaskbarHitTest test{ pt, false };
+    EnumWindows(EnumTaskbarsForHitProc, reinterpret_cast<LPARAM>(&test));
+    return test.hit;
 }
 
 void TaskbarVolumeControl::AdjustMasterVolume(int wheelDelta) {

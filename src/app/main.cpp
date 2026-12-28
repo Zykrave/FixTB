@@ -39,6 +39,10 @@ int WINAPI wWinMain(
     _In_opt_ HINSTANCE /*hPrevInstance*/,
     _In_ LPWSTR lpCmdLine,
     _In_ int /*nCmdShow*/) {
+    // Use per-monitor DPI awareness so WH_MOUSE_LL coordinates, WindowFromPoint,
+    // GetWindowRect, and SetWindowPos all share physical screen coordinates.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
     OSVERSIONINFOW osvi{};
     if (!GetWindowsVersion(osvi) || osvi.dwMajorVersion < 10 || osvi.dwBuildNumber < fixtb::kMinWin11Build) {
         wchar_t msg[256]{};
