@@ -52,6 +52,7 @@ struct AppSettings {
 
     bool startWithWindows = false;
     bool enableLogging = false;
+    bool firstRunWelcomeShown = false;
 
     // Crash-loop guard state (persisted across FixTB restarts)
     uint32_t crashCount = 0;
@@ -67,6 +68,7 @@ bool SaveSettings(const AppSettings& settings);
 
 bool SetStartWithWindows(bool enabled, std::wstring& errorMsg);
 bool IsStartWithWindowsEnabled();
+void EnsureStartupEntryHasFlag();
 
 TaskbarStyle ResolveMaximizedStyle(const AppSettings& settings);
 uint64_t CurrentEpochSeconds();

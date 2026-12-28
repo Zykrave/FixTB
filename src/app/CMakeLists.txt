@@ -7,6 +7,7 @@ set(APP_SOURCES
     monitor.cpp
     settings.cpp
     settings_window.cpp
+    welcome_window.cpp
     injector.cpp
     volume.cpp
     notifications.cpp

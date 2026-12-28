@@ -8,6 +8,7 @@
 #include "settings_window.hpp"
 #include "tray.hpp"
 #include "volume.hpp"
+#include "welcome_window.hpp"
 
 #include <windows.h>
 #include <vector>
@@ -19,7 +20,7 @@ public:
     FixTBApp();
     ~FixTBApp();
 
-    int Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard);
+    int Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, bool isStartupLaunch);
 
 private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -37,6 +38,7 @@ private:
     void TryAttachToExplorer(bool isRestart);
     void ResetCrashGuard(bool reattach);
     void OpenSettingsWindow();
+    void OpenWelcomeWindow();
     void ApplyLiveSettings(const AppSettings& s);
     void RequestShutdownAndRestore();
     void UpdateTrayTooltip();
@@ -44,6 +46,8 @@ private:
     HINSTANCE m_hInstance = nullptr;
     HWND m_hwnd = nullptr;
     UINT m_taskbarCreatedMsg = 0;
+    UINT m_showSettingsMsg = 0;
+    UINT m_requestExitMsg = 0;
 
     HANDLE m_sharedMap = nullptr;
     SharedState* m_sharedState = nullptr;
@@ -57,6 +61,7 @@ private:
     TaskbarVolumeControl m_volume{};
     NotificationPlacer m_notifications{};
     SettingsWindow m_settingsWindow{};
+    WelcomeWindow m_welcomeWindow{};
 
     DWORD m_lastAttachedPid = 0;
     bool m_attachedThisRun = false;

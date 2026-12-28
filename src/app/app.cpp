@@ -16,6 +16,7 @@ constexpr UINT kDeferredAttachMsg    = WM_APP + 10;
 FixTBApp::FixTBApp() = default;
 
 FixTBApp::~FixTBApp() {
+    m_welcomeWindow.Close();
     m_settingsWindow.CloseWithoutSaving();
     m_notifications.Stop();
     m_volume.SetEnabled(false, nullptr);
@@ -28,7 +29,7 @@ FixTBApp::~FixTBApp() {
     }
 }
 
-int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) {
+int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, bool isStartupLaunch) {
     m_hInstance = hInstance;
     m_settings = LoadSettings();
 
@@ -56,6 +57,8 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) 
                  m_settings.crashGuardTripped ? 1 : 0);
 
     m_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
+    m_showSettingsMsg = RegisterWindowMessageW(kShowSettingsMsgName);
+    m_requestExitMsg = RegisterWindowMessageW(kRequestExitMsgName);
 
     if (!CreateSharedIpc()) {
         MessageBoxW(nullptr, L"FixTB could not initialize local IPC resources.", L"FixTB", MB_ICONERROR | MB_OK);
@@ -97,6 +100,14 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) 
     }
 
     UpdateTrayTooltip();
+
+    if (!isStartupLaunch) {
+        if (!m_settings.firstRunWelcomeShown) {
+            OpenWelcomeWindow();
+        } else {
+            OpenSettingsWindow();
+        }
+    }
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -347,6 +358,28 @@ void FixTBApp::ApplyLiveSettings(const AppSettings& s) {
     PublishSharedState(false);
 }
 
+void FixTBApp::OpenWelcomeWindow() {
+    m_welcomeWindow.Open(
+        m_hInstance,
+        m_hwnd,
+        m_settings.startWithWindows,
+        [this](bool startWithWindows, bool openSettings) {
+            m_settings.firstRunWelcomeShown = true;
+            if (startWithWindows != m_settings.startWithWindows) {
+                std::wstring err;
+                if (SetStartWithWindows(startWithWindows, err)) {
+                    m_settings.startWithWindows = startWithWindows;
+                } else {
+                    m_settings.startWithWindows = IsStartWithWindowsEnabled();
+                }
+            }
+            SaveSettings(m_settings);
+            if (openSettings) {
+                OpenSettingsWindow();
+            }
+        });
+}
+
 void FixTBApp::OpenSettingsWindow() {
     SettingsWindowCallbacks cb{};
     cb.onPreview = [this](const AppSettings& draft) {
@@ -387,6 +420,9 @@ void FixTBApp::RequestShutdownAndRestore() {
     m_shuttingDown = true;
 
     // Discard any unconfirmed settings window edits on exit.
+    if (m_welcomeWindow.IsOpen()) {
+        m_welcomeWindow.Close();
+    }
     if (m_settingsWindow.IsOpen()) {
         m_settingsWindow.CloseWithoutSaving();
     }
@@ -582,6 +618,18 @@ LRESULT CALLBACK FixTBApp::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (m_taskbarCreatedMsg != 0 && msg == m_taskbarCreatedMsg) {
         HandleTaskbarCreated();
+        return 0;
+    }
+    if (m_showSettingsMsg != 0 && msg == m_showSettingsMsg) {
+        if (m_welcomeWindow.IsOpen()) {
+            m_welcomeWindow.Open(m_hInstance, m_hwnd, m_settings.startWithWindows, nullptr);
+        } else {
+            OpenSettingsWindow();
+        }
+        return 0;
+    }
+    if (m_requestExitMsg != 0 && msg == m_requestExitMsg) {
+        PostQuitMessage(0);
         return 0;
     }
 

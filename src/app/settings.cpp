@@ -115,6 +115,8 @@ AppSettings LoadSettings() {
     }
 
     s.enableLogging = ReadInt(path.c_str(), kSectionApp, L"EnableLogging", 0) != 0;
+    s.firstRunWelcomeShown = ReadInt(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", 0) != 0;
+    EnsureStartupEntryHasFlag();
     s.startWithWindows = IsStartWithWindowsEnabled();
 
     s.crashCount = ReadInt(path.c_str(), kSectionGuard, L"CrashCount", 0);
@@ -149,6 +151,7 @@ bool SaveSettings(const AppSettings& s) {
     ok &= WriteU32(path.c_str(), kSectionApp, L"NotifyCorner", static_cast<uint32_t>(s.notifyCorner));
     ok &= WriteU32(path.c_str(), kSectionApp, L"NotifyMonitor", static_cast<uint32_t>(s.notifyMonitor));
     ok &= WriteU32(path.c_str(), kSectionApp, L"EnableLogging", s.enableLogging ? 1u : 0u);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", s.firstRunWelcomeShown ? 1u : 0u);
 
     ok &= WriteU32(path.c_str(), kSectionGuard, L"CrashCount", s.crashCount);
     ok &= WriteU64(path.c_str(), kSectionGuard, L"LastAttachEpochSec", s.lastAttachEpochSec);
@@ -166,7 +169,7 @@ bool SetStartWithWindows(bool enabled, std::wstring& errorMsg) {
 
     bool ok = false;
     if (enabled) {
-        const std::wstring exePath = L"\"" + GetExePath() + L"\"";
+        const std::wstring exePath = L"\"" + GetExePath() + L"\" --startup";
         const DWORD bytes = static_cast<DWORD>((exePath.size() + 1) * sizeof(wchar_t));
         const LONG setRes = RegSetValueExW(hKey, kRunValueName, 0, REG_SZ, reinterpret_cast<const BYTE*>(exePath.c_str()), bytes);
         ok = (setRes == ERROR_SUCCESS);
@@ -183,6 +186,27 @@ bool SetStartWithWindows(bool enabled, std::wstring& errorMsg) {
 
     RegCloseKey(hKey);
     return ok;
+}
+
+void EnsureStartupEntryHasFlag() {
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) {
+        return;
+    }
+
+    wchar_t buf[MAX_PATH * 2]{};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buf);
+    const LONG res = RegQueryValueExW(hKey, kRunValueName, nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes);
+    if (res == ERROR_SUCCESS && type == REG_SZ && bytes > 0) {
+        std::wstring value(buf);
+        if (value.find(L"--startup") == std::wstring::npos) {
+            const std::wstring updated = L"\"" + GetExePath() + L"\" --startup";
+            const DWORD outBytes = static_cast<DWORD>((updated.size() + 1) * sizeof(wchar_t));
+            RegSetValueExW(hKey, kRunValueName, 0, REG_SZ, reinterpret_cast<const BYTE*>(updated.c_str()), outBytes);
+        }
+    }
+    RegCloseKey(hKey);
 }
 
 bool IsStartWithWindowsEnabled() {

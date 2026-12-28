@@ -52,8 +52,24 @@ Log locations (capped at **256 KB** each, rotating to `.old` once full):
 
 Logs contain timestamps, PIDs, HRESULTs, mode/state transitions, and XAML element metadata only — never window titles or personal data.
 
+## Downloads & Installation
+GitHub Actions builds two x64 packages on every push (no GitHub Release is published unless requested):
+1. **Installer (`FixTB-Setup-x64.exe`, Inno Setup)** — Recommended for most users. Installs **per-user** with **no admin rights** to `%LOCALAPPDATA%\Programs\FixTB` (custom folder allowed), adds a Start Menu shortcut and Windows Installed apps entry, offers optional **Start with Windows** (unchecked) and **Desktop shortcut** (unchecked), and launches FixTB after install (checked). Upgrading cleanly closes any running FixTB instance and preserves your settings.
+2. **Portable (`FixTB-win-x64.zip`)** — Single standalone `FixTB.exe` (embeds the helper DLL, icons, artwork, and static `/MT` CRT) plus `LICENSE`. Extract once and run `FixTB.exe` from any folder.
+
+## Launch Behavior
+- Opening **FixTB** manually opens the **Settings** window (on the very first manual launch only, a small welcome window explains that FixTB lives in the system tray and reflects your Start with Windows choice).
+- If FixTB is already running, opening it again brings the existing **Settings** window to the front instead of starting a second copy.
+- When started with Windows (`--startup` flag in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\FixTB`), FixTB runs silently in the tray with no window. Any existing startup entry is automatically updated to include `--startup`.
+- Closing the Settings window keeps FixTB running in the tray. Choose **Exit** in the tray menu to restore the taskbar and quit.
+
+## Uninstalling
+The uninstaller closes FixTB cleanly (restoring the normal taskbar first), removes the program files, shortcuts, `HKCU` startup entry, and extracted helper DLLs in `%LOCALAPPDATA%\FixTB\tap`. It asks whether to also delete settings and logs (keeping them by default).
+
+> **Note on locked DLL cleanup without admin rights:** Scheduling a locked file for deletion on next reboot (`MOVEFILE_DELAY_UNTIL_REBOOT`) requires administrator privileges in Windows. Because FixTB's uninstaller runs without admin rights, if `explorer.exe` still has the extracted DLL loaded, the uninstaller asks whether to restart **Windows Explorer** to remove it immediately — or leave it in `%LOCALAPPDATA%\FixTB\tap` until your next sign-out/restart.
+
 ## Building
-All builds run in GitHub Actions (`.github/workflows/build.yml`) on `windows-latest` (Release x64). Each push uploads a zip artifact containing `FixTB.exe`, `FixTB.ExplorerTap.dll`, and `LICENSE`.
+All builds run in GitHub Actions (`.github/workflows/build.yml`) on `windows-latest` (Release x64). Each push uploads both `FixTB-win-x64.zip` (portable) and `FixTB-Setup-x64.exe` (installer).
 
 ## Performance Targets (Unverified Until Measured on Target PC)
 - Idle CPU: target ~0% (not yet measured on target PC)

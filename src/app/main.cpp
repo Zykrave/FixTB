@@ -32,6 +32,24 @@ bool HasFlag(const wchar_t* cmdLine, const wchar_t* flag) {
     return wcsstr(cmdLine, flag) != nullptr;
 }
 
+void WaitForExistingExit() {
+    HWND existing = FindWindowW(fixtb::kHiddenWindowClass, nullptr);
+    if (!existing) {
+        return;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(existing, &pid);
+    HANDLE proc = (pid != 0) ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+
+    const UINT exitMsg = RegisterWindowMessageW(fixtb::kRequestExitMsgName);
+    PostMessageW(existing, exitMsg, 0, 0);
+
+    if (proc) {
+        WaitForSingleObject(proc, 3000);
+        CloseHandle(proc);
+    }
+}
+
 } // namespace
 
 int WINAPI wWinMain(
@@ -42,6 +60,11 @@ int WINAPI wWinMain(
     // Use per-monitor DPI awareness so WH_MOUSE_LL coordinates, WindowFromPoint,
     // GetWindowRect, and SetWindowPos all share physical screen coordinates.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    if (HasFlag(lpCmdLine, L"--exit")) {
+        WaitForExistingExit();
+        return 0;
+    }
 
     OSVERSIONINFOW osvi{};
     if (!GetWindowsVersion(osvi) || osvi.dwMajorVersion < 10 || osvi.dwBuildNumber < fixtb::kMinWin11Build) {
@@ -61,8 +84,16 @@ int WINAPI wWinMain(
         return 0;
     }
 
+    const bool isStartupLaunch = HasFlag(lpCmdLine, L"--startup");
+
     HANDLE singleInstanceMutex = CreateMutexW(nullptr, TRUE, fixtb::kSingleInstanceMutex);
     if (!singleInstanceMutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (!isStartupLaunch) {
+            if (HWND existing = FindWindowW(fixtb::kHiddenWindowClass, nullptr)) {
+                const UINT showMsg = RegisterWindowMessageW(fixtb::kShowSettingsMsgName);
+                PostMessageW(existing, showMsg, 0, 0);
+            }
+        }
         if (singleInstanceMutex) {
             CloseHandle(singleInstanceMutex);
         }
@@ -76,7 +107,7 @@ int WINAPI wWinMain(
     int exitCode = 0;
     {
         fixtb::FixTBApp app;
-        exitCode = app.Run(hInstance, forceLogging, resetCrashGuard);
+        exitCode = app.Run(hInstance, forceLogging, resetCrashGuard, isStartupLaunch);
     }
 
     if (SUCCEEDED(coHr)) {

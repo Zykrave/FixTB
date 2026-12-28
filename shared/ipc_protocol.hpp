@@ -15,6 +15,9 @@ inline constexpr wchar_t kSharedMemoryName[] = L"Local\\FixTB_SharedState_v1";
 inline constexpr wchar_t kConfigEventName[]  = L"Local\\FixTB_ConfigChanged_v1";
 inline constexpr wchar_t kRestoreDoneEvent[] = L"Local\\FixTB_RestoreDone_v1";
 inline constexpr wchar_t kSingleInstanceMutex[] = L"Local\\FixTB_SingleInstance_v1";
+inline constexpr wchar_t kShowSettingsMsgName[] = L"FixTB_ShowSettings_v1";
+inline constexpr wchar_t kRequestExitMsgName[]  = L"FixTB_RequestExit_v1";
+inline constexpr wchar_t kHiddenWindowClass[]   = L"FixTB_HiddenHostWindow";
 
 inline constexpr uint32_t kSharedMagic   = 0x46544231u; // "FTB1"
 inline constexpr uint32_t kSharedVersion = 1u;
