@@ -68,14 +68,6 @@ struct SharedState {
     TaskbarStyle defaultStyle{};
     MonitorEntry monitors[kMaxMonitors]{};
 
-    // Start button colorizer (Windows 11 taskbar XAML)
-    uint32_t startColorizerEnabled = 0;
-    uint8_t startR = 0x00;
-    uint8_t startG = 0xB4;
-    uint8_t startB = 0xFF;
-    uint8_t startA = 0xFF;
-    uint32_t startScalePct = 100;
-
     // Taskbar Dock Animation (hover zoom via native XAML Storyboard)
     uint32_t dockAnimationEnabled = 0;
     uint32_t dockHoverScalePct = 125;

@@ -82,7 +82,6 @@ private:
 
     void ApplyToElement(const TrackedElement& entry, const SharedState& state);
     void ApplyBackground(const TrackedElement& entry, const TaskbarStyle& style);
-    void ApplyStartButton(const TrackedElement& entry, const SharedState& state);
     void ApplyDockAnimation(const TrackedElement& entry, const SharedState& state);
     void UpdateDockWave(InstanceHandle hoveredHandle, bool isEntering);
     void RestoreElement(const TrackedElement& entry);

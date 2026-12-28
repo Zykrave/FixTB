@@ -27,6 +27,15 @@ enum class NotifyMonitor : uint32_t {
     Secondary = 2
 };
 
+enum class NotifyAnimation : uint32_t {
+    Auto       = 0,
+    None       = 1,
+    FromRight  = 2,
+    FromLeft   = 3,
+    FromTop    = 4,
+    FromBottom = 5
+};
+
 struct AppSettings {
     TaskbarStyle normalStyle{ TaskbarMode::Clear, 0x1C, 0x1C, 0x1C, 0xCC };
     MaximizedMode maximizedMode = MaximizedMode::Normal;
@@ -37,18 +46,12 @@ struct AppSettings {
 
     // Extra features (all off/default initially)
     bool volumeControlEnabled = false;
-    bool startColorizerEnabled = false;
-    uint8_t startColorR = 0x00;
-    uint8_t startColorG = 0xB4;
-    uint8_t startColorB = 0xFF;
-    uint8_t startOpacity = 0xFF;
-    uint32_t startScalePct = 100;
-
     bool dockAnimationEnabled = false;
     uint32_t dockHoverScalePct = 125;
 
     NotifyCorner notifyCorner = NotifyCorner::Default;
     NotifyMonitor notifyMonitor = NotifyMonitor::Primary;
+    NotifyAnimation notifyAnimation = NotifyAnimation::Auto;
 
     bool startWithWindows = false;
     bool enableLogging = false;

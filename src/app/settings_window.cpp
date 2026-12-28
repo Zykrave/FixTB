@@ -101,16 +101,22 @@ const wchar_t* NotifyMonitorLabel(NotifyMonitor m) {
     }
 }
 
+const wchar_t* NotifyAnimationLabel(NotifyAnimation a) {
+    switch (a) {
+    case NotifyAnimation::Auto:       return L"Auto (Match Edge)";
+    case NotifyAnimation::None:       return L"None";
+    case NotifyAnimation::FromRight:  return L"From Right";
+    case NotifyAnimation::FromLeft:   return L"From Left";
+    case NotifyAnimation::FromTop:    return L"From Top";
+    case NotifyAnimation::FromBottom: return L"From Bottom";
+    default:                          return L"Auto (Match Edge)";
+    }
+}
+
 std::wstring PercentText(uint8_t value) {
     wchar_t buf[16]{};
     const int pct = static_cast<int>((static_cast<int>(value) * 100 + 127) / 255);
     _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"%d%%", pct);
-    return buf;
-}
-
-std::wstring ScaleText(uint32_t pct) {
-    wchar_t buf[16]{};
-    _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"%u%%", pct);
     return buf;
 }
 
@@ -706,45 +712,6 @@ void SettingsWindow::RebuildLayout() {
         }
         {
             ControlRect c{};
-            c.id = kCtrlStartColorizer;
-            c.kind = ControlKind::Toggle;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 56.0f);
-            c.scrollable = true;
-            c.enabled = true;
-            c.accessibleName = L"Start Button Colorizer";
-            c.accessibleValue = m_draft.startColorizerEnabled ? L"On" : L"Off";
-            c.role = ROLE_SYSTEM_CHECKBUTTON;
-            m_controls.push_back(c);
-            y += 64.0f;
-        }
-        {
-            ControlRect c{};
-            c.id = kCtrlStartColor;
-            c.kind = ControlKind::ColorPicker;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
-            c.scrollable = true;
-            c.enabled = m_draft.startColorizerEnabled;
-            c.accessibleName = L"Start Button Color";
-            c.accessibleValue = HexColorText(m_draft.startColorR, m_draft.startColorG, m_draft.startColorB);
-            c.role = ROLE_SYSTEM_PUSHBUTTON;
-            m_controls.push_back(c);
-            y += 48.0f;
-        }
-        {
-            ControlRect c{};
-            c.id = kCtrlStartScale;
-            c.kind = ControlKind::Dropdown;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
-            c.scrollable = true;
-            c.enabled = m_draft.startColorizerEnabled;
-            c.accessibleName = L"Start Button Size";
-            c.accessibleValue = ScaleText(m_draft.startScalePct);
-            c.role = ROLE_SYSTEM_COMBOBOX;
-            m_controls.push_back(c);
-            y += 62.0f;
-        }
-        {
-            ControlRect c{};
             c.id = kCtrlNotifyCorner;
             c.kind = ControlKind::Dropdown;
             c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
@@ -765,6 +732,19 @@ void SettingsWindow::RebuildLayout() {
             c.enabled = (m_draft.notifyCorner != NotifyCorner::Default);
             c.accessibleName = L"Notifications Monitor";
             c.accessibleValue = NotifyMonitorLabel(m_draft.notifyMonitor);
+            c.role = ROLE_SYSTEM_COMBOBOX;
+            m_controls.push_back(c);
+            y += 48.0f;
+        }
+        {
+            ControlRect c{};
+            c.id = kCtrlNotifyAnimation;
+            c.kind = ControlKind::Dropdown;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
+            c.scrollable = true;
+            c.enabled = (m_draft.notifyCorner != NotifyCorner::Default);
+            c.accessibleName = L"Slide Animation";
+            c.accessibleValue = NotifyAnimationLabel(m_draft.notifyAnimation);
             c.role = ROLE_SYSTEM_COMBOBOX;
             m_controls.push_back(c);
             y += 56.0f;
@@ -1092,15 +1072,6 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         if (const auto* c = findCtrl(kCtrlDockAnimation)) {
             DrawToggleRow(*c, L"Dock Hover Animation", L"Smooth water-wave zoom ripple across taskbar icons on hover.", m_draft.dockAnimationEnabled, true, m_showFocusRect && m_focusId == c->id);
         }
-        if (const auto* c = findCtrl(kCtrlStartColorizer)) {
-            DrawToggleRow(*c, L"Start Button Colorizer", L"Recolor and resize the Windows 11 Start button on the taskbar.", m_draft.startColorizerEnabled, true, m_showFocusRect && m_focusId == c->id);
-        }
-        if (const auto* c = findCtrl(kCtrlStartColor)) {
-            DrawColorRow(*c, L"Start Button Color", m_draft.startColorR, m_draft.startColorG, m_draft.startColorB, c->enabled, m_showFocusRect && m_focusId == c->id);
-        }
-        if (const auto* c = findCtrl(kCtrlStartScale)) {
-            DrawDropdownRow(*c, L"Start Button Size", ScaleText(m_draft.startScalePct), c->enabled, m_showFocusRect && m_focusId == c->id);
-        }
         if (const auto* c = findCtrl(kCtrlNotifyCorner)) {
             m_brush->SetColor(kColBorder);
             m_rt->DrawLine(D2D1::Point2F(contentX, c->rect.top - 9.0f), D2D1::Point2F(contentX + contentW, c->rect.top - 9.0f), m_brush, 1.0f);
@@ -1108,6 +1079,9 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         }
         if (const auto* c = findCtrl(kCtrlNotifyMonitor)) {
             DrawDropdownRow(*c, L"Notifications Monitor", NotifyMonitorLabel(m_draft.notifyMonitor), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlNotifyAnimation)) {
+            DrawDropdownRow(*c, L"Slide Animation", NotifyAnimationLabel(m_draft.notifyAnimation), c->enabled, m_showFocusRect && m_focusId == c->id);
         }
     } else if (m_page == SettingsPage::About) {
         if (m_bmpLogo) {
@@ -1474,18 +1448,15 @@ void SettingsWindow::OpenDropdown(const ControlRect& ctrl) {
     if (ctrl.id == kCtrlMaxMode) {
         m_dropdown.items = { L"Use Same", L"Normal", L"Clear", L"Acrylic", L"Solid Color" };
         m_dropdown.selectedIndex = static_cast<int>(m_draft.maximizedMode);
-    } else if (ctrl.id == kCtrlStartScale) {
-        m_dropdown.items = { L"80%", L"100%", L"120%", L"140%" };
-        if (m_draft.startScalePct <= 90) m_dropdown.selectedIndex = 0;
-        else if (m_draft.startScalePct <= 110) m_dropdown.selectedIndex = 1;
-        else if (m_draft.startScalePct <= 130) m_dropdown.selectedIndex = 2;
-        else m_dropdown.selectedIndex = 3;
     } else if (ctrl.id == kCtrlNotifyCorner) {
         m_dropdown.items = { L"Default", L"Top Left", L"Top Right", L"Bottom Left", L"Bottom Right" };
         m_dropdown.selectedIndex = static_cast<int>(m_draft.notifyCorner);
     } else if (ctrl.id == kCtrlNotifyMonitor) {
         m_dropdown.items = { L"Primary Monitor", L"Cursor Monitor", L"Secondary Monitor" };
         m_dropdown.selectedIndex = static_cast<int>(m_draft.notifyMonitor);
+    } else if (ctrl.id == kCtrlNotifyAnimation) {
+        m_dropdown.items = { L"Auto (Match Edge)", L"None", L"From Right", L"From Left", L"From Top", L"From Bottom" };
+        m_dropdown.selectedIndex = static_cast<int>(m_draft.notifyAnimation);
     }
     m_dropdown.hoverIndex = m_dropdown.selectedIndex;
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -1501,16 +1472,14 @@ void SettingsWindow::SelectDropdownItem(int index) {
     case kCtrlMaxMode:
         m_draft.maximizedMode = static_cast<MaximizedMode>(index);
         break;
-    case kCtrlStartScale: {
-        static constexpr uint32_t kScales[4] = { 80, 100, 120, 140 };
-        m_draft.startScalePct = kScales[index];
-        break;
-    }
     case kCtrlNotifyCorner:
         m_draft.notifyCorner = static_cast<NotifyCorner>(index);
         break;
     case kCtrlNotifyMonitor:
         m_draft.notifyMonitor = static_cast<NotifyMonitor>(index);
+        break;
+    case kCtrlNotifyAnimation:
+        m_draft.notifyAnimation = static_cast<NotifyAnimation>(index);
         break;
     default:
         break;
@@ -1575,16 +1544,11 @@ void SettingsWindow::ActivateControl(ControlId id) {
             EmitPreview();
         }
         break;
-    case kCtrlStartColor:
-        if (TrayIcon::PickColor(m_hwnd, m_draft.startColorR, m_draft.startColorG, m_draft.startColorB)) {
-            EmitPreview();
-        }
-        break;
 
     case kCtrlMaxMode:
-    case kCtrlStartScale:
     case kCtrlNotifyCorner:
     case kCtrlNotifyMonitor:
+    case kCtrlNotifyAnimation:
         OpenDropdown(*target);
         return;
 
@@ -1592,7 +1556,6 @@ void SettingsWindow::ActivateControl(ControlId id) {
     case kCtrlEnableLogging:    m_draft.enableLogging = !m_draft.enableLogging; EmitPreview(); break;
     case kCtrlVolumeControl:    m_draft.volumeControlEnabled = !m_draft.volumeControlEnabled; EmitPreview(); break;
     case kCtrlDockAnimation:    m_draft.dockAnimationEnabled = !m_draft.dockAnimationEnabled; EmitPreview(); break;
-    case kCtrlStartColorizer:   m_draft.startColorizerEnabled = !m_draft.startColorizerEnabled; EmitPreview(); break;
 
     case kCtrlResetCrashGuard:
         if (MessageBoxW(

@@ -12,7 +12,7 @@ public:
     NotificationPlacer() = default;
     ~NotificationPlacer();
 
-    void Configure(NotifyCorner corner, NotifyMonitor monitor, BoundedLogger* logger);
+    void Configure(NotifyCorner corner, NotifyMonitor monitor, NotifyAnimation animation, BoundedLogger* logger);
     void Stop();
 
 private:
@@ -28,15 +28,17 @@ private:
     static bool IsToastWindow(HWND hwnd);
     static HMONITOR ResolveTargetMonitor(NotifyMonitor target);
 
-    void HandleWindowEvent(HWND hwnd);
+    void HandleWindowEvent(DWORD event, HWND hwnd);
 
     static NotificationPlacer* s_instance;
 
     NotifyCorner m_corner = NotifyCorner::Default;
     NotifyMonitor m_monitor = NotifyMonitor::Primary;
+    NotifyAnimation m_animation = NotifyAnimation::Auto;
     BoundedLogger* m_logger = nullptr;
     HWINEVENTHOOK m_showHook = nullptr;
     HWINEVENTHOOK m_moveHook = nullptr;
+    HWND m_lastAnimatedHwnd = nullptr;
     bool m_repositioning = false;
 };
 

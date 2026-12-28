@@ -46,13 +46,6 @@ enum MenuCommandId : UINT {
     // Extras (2, 6, 7, 9)
     kCmdVolumeControlToggle = 1500,
 
-    kCmdStartColorToggle = 1510,
-    kCmdStartPickColor   = 1511,
-    kCmdStartScale80     = 1512,
-    kCmdStartScale100    = 1513,
-    kCmdStartScale120    = 1514,
-    kCmdStartScale140    = 1515,
-
     kCmdDockAnimToggle   = 1520,
 
     kCmdNotifyDefault     = 1530,
@@ -63,6 +56,12 @@ enum MenuCommandId : UINT {
     kCmdNotifyMonPrimary  = 1540,
     kCmdNotifyMonCursor   = 1541,
     kCmdNotifyMonSecond   = 1542,
+    kCmdNotifyAnimAuto    = 1550,
+    kCmdNotifyAnimNone    = 1551,
+    kCmdNotifyAnimRight   = 1552,
+    kCmdNotifyAnimLeft    = 1553,
+    kCmdNotifyAnimTop     = 1554,
+    kCmdNotifyAnimBottom  = 1555,
 
     kCmdExit             = 1400
 };

@@ -95,13 +95,6 @@ AppSettings LoadSettings() {
 
     s.volumeControlEnabled = ReadInt(path.c_str(), kSectionApp, L"VolumeControlEnabled", 0) != 0;
 
-    s.startColorizerEnabled = ReadInt(path.c_str(), kSectionApp, L"StartColorizerEnabled", 0) != 0;
-    s.startColorR = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"StartColorR", s.startColorR), 0, 255));
-    s.startColorG = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"StartColorG", s.startColorG), 0, 255));
-    s.startColorB = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"StartColorB", s.startColorB), 0, 255));
-    s.startOpacity = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"StartOpacity", s.startOpacity), 0, 255));
-    s.startScalePct = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"StartScalePct", s.startScalePct), 70, 160);
-
     s.dockAnimationEnabled = ReadInt(path.c_str(), kSectionApp, L"DockAnimationEnabled", 0) != 0;
     s.dockHoverScalePct = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct), 105, 160);
 
@@ -112,6 +105,10 @@ AppSettings LoadSettings() {
     const UINT nMon = ReadInt(path.c_str(), kSectionApp, L"NotifyMonitor", static_cast<INT>(s.notifyMonitor));
     if (nMon <= static_cast<UINT>(NotifyMonitor::Secondary)) {
         s.notifyMonitor = static_cast<NotifyMonitor>(nMon);
+    }
+    const UINT nAnim = ReadInt(path.c_str(), kSectionApp, L"NotifyAnimation", static_cast<INT>(s.notifyAnimation));
+    if (nAnim <= static_cast<UINT>(NotifyAnimation::FromBottom)) {
+        s.notifyAnimation = static_cast<NotifyAnimation>(nAnim);
     }
 
     s.enableLogging = ReadInt(path.c_str(), kSectionApp, L"EnableLogging", 0) != 0;
@@ -140,16 +137,11 @@ bool SaveSettings(const AppSettings& s) {
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorB", s.maximizedColorB);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedOpacity", s.maximizedOpacity);
     ok &= WriteU32(path.c_str(), kSectionApp, L"VolumeControlEnabled", s.volumeControlEnabled ? 1u : 0u);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartColorizerEnabled", s.startColorizerEnabled ? 1u : 0u);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartColorR", s.startColorR);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartColorG", s.startColorG);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartColorB", s.startColorB);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartOpacity", s.startOpacity);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"StartScalePct", s.startScalePct);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockAnimationEnabled", s.dockAnimationEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct);
     ok &= WriteU32(path.c_str(), kSectionApp, L"NotifyCorner", static_cast<uint32_t>(s.notifyCorner));
     ok &= WriteU32(path.c_str(), kSectionApp, L"NotifyMonitor", static_cast<uint32_t>(s.notifyMonitor));
+    ok &= WriteU32(path.c_str(), kSectionApp, L"NotifyAnimation", static_cast<uint32_t>(s.notifyAnimation));
     ok &= WriteU32(path.c_str(), kSectionApp, L"EnableLogging", s.enableLogging ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", s.firstRunWelcomeShown ? 1u : 0u);
 

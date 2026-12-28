@@ -160,26 +160,6 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
         AppendMenuW(extrasMenu, MF_STRING | (settings.dockAnimationEnabled ? MF_CHECKED : MF_UNCHECKED),
                     kCmdDockAnimToggle, L"Dock Hover Animation");
 
-        HMENU startMenu = CreatePopupMenu();
-        if (startMenu) {
-            AppendMenuW(startMenu, MF_STRING | (settings.startColorizerEnabled ? MF_CHECKED : MF_UNCHECKED),
-                        kCmdStartColorToggle, L"Enable Colorizer");
-            AppendMenuW(startMenu, MF_STRING, kCmdStartPickColor, L"Pick Color...");
-            AppendMenuW(startMenu, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(startMenu, MF_STRING, kCmdStartScale80,  L"Size 80%");
-            AppendMenuW(startMenu, MF_STRING, kCmdStartScale100, L"Size 100%");
-            AppendMenuW(startMenu, MF_STRING, kCmdStartScale120, L"Size 120%");
-            AppendMenuW(startMenu, MF_STRING, kCmdStartScale140, L"Size 140%");
-
-            UINT checkedScale = kCmdStartScale100;
-            if (settings.startScalePct <= 90) checkedScale = kCmdStartScale80;
-            else if (settings.startScalePct >= 130) checkedScale = kCmdStartScale140;
-            else if (settings.startScalePct >= 110) checkedScale = kCmdStartScale120;
-            CheckMenuRadioItem(startMenu, kCmdStartScale80, kCmdStartScale140, checkedScale, MF_BYCOMMAND);
-
-            AppendMenuW(extrasMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(startMenu), L"Start Button");
-        }
-
         HMENU notifyMenu = CreatePopupMenu();
         if (notifyMenu) {
             AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyDefault,     L"Default");
@@ -204,6 +184,24 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
                 kCmdNotifyMonSecond,
                 kCmdNotifyMonPrimary + static_cast<UINT>(settings.notifyMonitor),
                 MF_BYCOMMAND);
+
+            HMENU animMenu = CreatePopupMenu();
+            if (animMenu) {
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimAuto,   L"Auto (Match Edge)");
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimNone,   L"None");
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimRight,  L"From Right");
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimLeft,   L"From Left");
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimTop,    L"From Top");
+                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimBottom, L"From Bottom");
+                CheckMenuRadioItem(
+                    animMenu,
+                    kCmdNotifyAnimAuto,
+                    kCmdNotifyAnimBottom,
+                    kCmdNotifyAnimAuto + static_cast<UINT>(settings.notifyAnimation),
+                    MF_BYCOMMAND);
+                AppendMenuW(notifyMenu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(notifyMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(animMenu), L"Slide Animation");
+            }
 
             AppendMenuW(extrasMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(notifyMenu), L"Notifications");
         }

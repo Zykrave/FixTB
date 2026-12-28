@@ -367,9 +367,6 @@ void VisualTreeManager::ApplyToElement(const TrackedElement& entry, const Shared
         break;
     }
     case ElementRole::StartButton:
-        ApplyStartButton(entry, state);
-        ApplyDockAnimation(entry, state);
-        break;
     case ElementRole::DockButton:
         ApplyDockAnimation(entry, state);
         break;
@@ -410,57 +407,6 @@ void VisualTreeManager::ApplyBackground(const TrackedElement& entry, const Taskb
     }
 }
 
-void VisualTreeManager::ApplyStartButton(const TrackedElement& entry, const SharedState& state) {
-    auto obj = entry.object.get();
-    if (!obj) {
-        return;
-    }
-
-    try {
-        const double scale = state.startColorizerEnabled
-            ? std::clamp(static_cast<double>(state.startScalePct) / 100.0, 0.7, 1.6)
-            : 1.0;
-
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            auto it = m_elements.find(entry.handle);
-            if (it != m_elements.end()) {
-                it->second.baseScale = scale;
-            }
-        }
-
-        if (auto ui = obj.try_as<UIElement>()) {
-            if (state.startColorizerEnabled) {
-                const double opacity = static_cast<double>(state.startA) / 255.0;
-                ui.Opacity(opacity);
-                CompositeTransform ct = EnsureCompositeTransform(ui);
-                ct.ScaleX(scale);
-                ct.ScaleY(scale);
-                ct.TranslateY(0.0);
-            } else if (entry.hasOriginalTransform) {
-                ui.Opacity(entry.originalOpacity);
-                ui.RenderTransform(entry.originalTransform);
-                ui.RenderTransformOrigin(entry.originalOrigin);
-            }
-        }
-
-        if (auto ctrl = obj.try_as<Control>()) {
-            if (state.startColorizerEnabled) {
-                const Color c = ColorHelper::FromArgb(state.startA, state.startR, state.startG, state.startB);
-                ctrl.Foreground(SolidColorBrush(c));
-                ctrl.Background(SolidColorBrush(ColorHelper::FromArgb(
-                    static_cast<uint8_t>(std::min<uint32_t>(state.startA / 4, 96)),
-                    state.startR, state.startG, state.startB)));
-            } else if (entry.hasOriginalForeground) {
-                ctrl.Foreground(entry.originalForeground);
-                ctrl.Background(SolidColorBrush(Colors::Transparent()));
-            }
-        }
-    } catch (const winrt::hresult_error& ex) {
-        m_logger.Log(L"ApplyStartButton failed (0x%08X)", static_cast<unsigned int>(ex.code().value));
-    }
-}
-
 void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEntering) {
     struct DockNode {
         InstanceHandle handle = 0;
@@ -479,7 +425,6 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
             m_hoveredHandle = hoveredHandle;
         } else {
             if (m_hoveredHandle != hoveredHandle) {
-                // Pointer already moved onto another icon; avoid flickering back to rest.
                 return;
             }
             m_hoveredHandle = 0;
@@ -512,9 +457,6 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
         return;
     }
 
-    // Compute horizontal center of each button relative to the root visual.
-    // Smooth water-ripple falloff uses physical horizontal distance so neighboring
-    // icons glide together instead of popping one by one.
     double hoveredX = 0.0;
     bool foundHovered = false;
     double refWidth = 44.0;
@@ -538,7 +480,6 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
     }
 
     const double maxDelta = std::max(0.05, hoverFactor - 1.0);
-    // Gaussian spread across ~1.65 icon widths for a soft liquid wave.
     const double sigma = std::max(28.0, refWidth * 1.45);
 
     for (const auto& node : nodes) {
