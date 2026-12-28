@@ -160,52 +160,6 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
         AppendMenuW(extrasMenu, MF_STRING | (settings.dockAnimationEnabled ? MF_CHECKED : MF_UNCHECKED),
                     kCmdDockAnimToggle, L"Dock Hover Animation");
 
-        HMENU notifyMenu = CreatePopupMenu();
-        if (notifyMenu) {
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyDefault,     L"Default");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyTopLeft,     L"Top Left");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyTopRight,    L"Top Right");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyBottomLeft,  L"Bottom Left");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyBottomRight, L"Bottom Right");
-            CheckMenuRadioItem(
-                notifyMenu,
-                kCmdNotifyDefault,
-                kCmdNotifyBottomRight,
-                kCmdNotifyDefault + static_cast<UINT>(settings.notifyCorner),
-                MF_BYCOMMAND);
-
-            AppendMenuW(notifyMenu, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonPrimary, L"Primary Monitor");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonCursor,  L"Cursor Monitor");
-            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonSecond,  L"Secondary Monitor");
-            CheckMenuRadioItem(
-                notifyMenu,
-                kCmdNotifyMonPrimary,
-                kCmdNotifyMonSecond,
-                kCmdNotifyMonPrimary + static_cast<UINT>(settings.notifyMonitor),
-                MF_BYCOMMAND);
-
-            HMENU animMenu = CreatePopupMenu();
-            if (animMenu) {
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimAuto,   L"Auto (Match Edge)");
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimNone,   L"None");
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimRight,  L"From Right");
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimLeft,   L"From Left");
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimTop,    L"From Top");
-                AppendMenuW(animMenu, MF_STRING, kCmdNotifyAnimBottom, L"From Bottom");
-                CheckMenuRadioItem(
-                    animMenu,
-                    kCmdNotifyAnimAuto,
-                    kCmdNotifyAnimBottom,
-                    kCmdNotifyAnimAuto + static_cast<UINT>(settings.notifyAnimation),
-                    MF_BYCOMMAND);
-                AppendMenuW(notifyMenu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(notifyMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(animMenu), L"Slide Animation");
-            }
-
-            AppendMenuW(extrasMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(notifyMenu), L"Notifications");
-        }
-
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(extrasMenu), L"Extras");
     }
 

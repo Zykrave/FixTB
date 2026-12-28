@@ -13,29 +13,6 @@ enum class MaximizedMode : uint32_t {
     Solid   = 4
 };
 
-enum class NotifyCorner : uint32_t {
-    Default     = 0,
-    TopLeft     = 1,
-    TopRight    = 2,
-    BottomLeft  = 3,
-    BottomRight = 4
-};
-
-enum class NotifyMonitor : uint32_t {
-    Primary   = 0,
-    Cursor    = 1,
-    Secondary = 2
-};
-
-enum class NotifyAnimation : uint32_t {
-    Auto       = 0,
-    None       = 1,
-    FromRight  = 2,
-    FromLeft   = 3,
-    FromTop    = 4,
-    FromBottom = 5
-};
-
 struct AppSettings {
     TaskbarStyle normalStyle{ TaskbarMode::Clear, 0x1C, 0x1C, 0x1C, 0xCC };
     MaximizedMode maximizedMode = MaximizedMode::Normal;
@@ -48,10 +25,6 @@ struct AppSettings {
     bool volumeControlEnabled = false;
     bool dockAnimationEnabled = false;
     uint32_t dockHoverScalePct = 125;
-
-    NotifyCorner notifyCorner = NotifyCorner::Default;
-    NotifyMonitor notifyMonitor = NotifyMonitor::Primary;
-    NotifyAnimation notifyAnimation = NotifyAnimation::Auto;
 
     bool startWithWindows = false;
     bool enableLogging = false;

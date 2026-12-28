@@ -48,21 +48,6 @@ enum MenuCommandId : UINT {
 
     kCmdDockAnimToggle   = 1520,
 
-    kCmdNotifyDefault     = 1530,
-    kCmdNotifyTopLeft     = 1531,
-    kCmdNotifyTopRight    = 1532,
-    kCmdNotifyBottomLeft  = 1533,
-    kCmdNotifyBottomRight = 1534,
-    kCmdNotifyMonPrimary  = 1540,
-    kCmdNotifyMonCursor   = 1541,
-    kCmdNotifyMonSecond   = 1542,
-    kCmdNotifyAnimAuto    = 1550,
-    kCmdNotifyAnimNone    = 1551,
-    kCmdNotifyAnimRight   = 1552,
-    kCmdNotifyAnimLeft    = 1553,
-    kCmdNotifyAnimTop     = 1554,
-    kCmdNotifyAnimBottom  = 1555,
-
     kCmdExit             = 1400
 };
 

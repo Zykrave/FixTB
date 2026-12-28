@@ -18,7 +18,6 @@ FixTBApp::FixTBApp() = default;
 FixTBApp::~FixTBApp() {
     m_welcomeWindow.Close();
     m_settingsWindow.CloseWithoutSaving();
-    m_notifications.Stop();
     m_volume.SetEnabled(false, nullptr);
     m_monitors.Stop();
     m_tray.Destroy();
@@ -79,7 +78,6 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, 
     });
 
     m_volume.SetEnabled(m_settings.volumeControlEnabled, &m_logger);
-    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger);
 
     PublishSharedState(false);
 
@@ -352,7 +350,6 @@ void FixTBApp::ResetCrashGuard(bool reattach) {
 void FixTBApp::ApplyLiveSettings(const AppSettings& s) {
     m_logger.SetEnabled(s.enableLogging);
     m_volume.SetEnabled(s.volumeControlEnabled, &m_logger);
-    m_notifications.Configure(s.notifyCorner, s.notifyMonitor, s.notifyAnimation, &m_logger);
     UpdateTrayTooltip();
     PublishSharedState(false);
 }
@@ -523,23 +520,6 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         m_settings.dockAnimationEnabled = !m_settings.dockAnimationEnabled;
         changed = true;
         break;
-
-    case kCmdNotifyDefault:     m_settings.notifyCorner = NotifyCorner::Default;     m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyTopLeft:     m_settings.notifyCorner = NotifyCorner::TopLeft;     m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyTopRight:    m_settings.notifyCorner = NotifyCorner::TopRight;    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyBottomLeft:  m_settings.notifyCorner = NotifyCorner::BottomLeft;  m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyBottomRight: m_settings.notifyCorner = NotifyCorner::BottomRight; m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-
-    case kCmdNotifyMonPrimary: m_settings.notifyMonitor = NotifyMonitor::Primary;   m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyMonCursor:  m_settings.notifyMonitor = NotifyMonitor::Cursor;    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyMonSecond:  m_settings.notifyMonitor = NotifyMonitor::Secondary; m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-
-    case kCmdNotifyAnimAuto:   m_settings.notifyAnimation = NotifyAnimation::Auto;       m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyAnimNone:   m_settings.notifyAnimation = NotifyAnimation::None;       m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyAnimRight:  m_settings.notifyAnimation = NotifyAnimation::FromRight;  m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyAnimLeft:   m_settings.notifyAnimation = NotifyAnimation::FromLeft;   m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyAnimTop:    m_settings.notifyAnimation = NotifyAnimation::FromTop;    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
-    case kCmdNotifyAnimBottom: m_settings.notifyAnimation = NotifyAnimation::FromBottom; m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, m_settings.notifyAnimation, &m_logger); changed = true; break;
 
     case kCmdStartWithWindows: {
         const bool target = !m_settings.startWithWindows;

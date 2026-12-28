@@ -77,9 +77,7 @@ private:
 
         kCtrlVolumeControl = 40,
         kCtrlDockAnimation,
-        kCtrlNotifyCorner,
-        kCtrlNotifyMonitor,
-        kCtrlNotifyAnimation,
+        kCtrlDockScale,
 
         kCtrlOpenDataFolder = 50,
         kCtrlOpenRepo,

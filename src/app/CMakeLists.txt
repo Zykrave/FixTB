@@ -10,7 +10,6 @@ set(APP_SOURCES
     welcome_window.cpp
     injector.cpp
     volume.cpp
-    notifications.cpp
 )
 
 if(FIXTB_EMBED_TAP_DLL)

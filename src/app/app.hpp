@@ -3,7 +3,6 @@
 #include "ipc_protocol.hpp"
 #include "logger.hpp"
 #include "monitor.hpp"
-#include "notifications.hpp"
 #include "settings.hpp"
 #include "settings_window.hpp"
 #include "tray.hpp"
@@ -59,7 +58,6 @@ private:
     TrayIcon m_tray{};
     MonitorTracker m_monitors{};
     TaskbarVolumeControl m_volume{};
-    NotificationPlacer m_notifications{};
     SettingsWindow m_settingsWindow{};
     WelcomeWindow m_welcomeWindow{};
 
