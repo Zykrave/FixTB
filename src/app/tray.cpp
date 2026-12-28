@@ -1,4 +1,5 @@
 #include "tray.hpp"
+#include "resource.h"
 
 #include <commdlg.h>
 #include <cwchar>
@@ -12,13 +13,25 @@ TrayIcon::~TrayIcon() {
 bool TrayIcon::Create(HWND ownerHwnd, const wchar_t* tooltip) {
     Destroy();
 
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+    HICON icon = static_cast<HICON>(LoadImageW(
+        hInst,
+        MAKEINTRESOURCEW(IDI_TRAY_ICON),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),
+        GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR));
+    if (!icon) {
+        icon = LoadIconW(nullptr, IDI_APPLICATION);
+    }
+
     m_nid = {};
     m_nid.cbSize = sizeof(NOTIFYICONDATAW);
     m_nid.hWnd = ownerHwnd;
     m_nid.uID = kTrayIconId;
     m_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     m_nid.uCallbackMessage = kTrayCallbackMsg;
-    m_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    m_nid.hIcon = icon;
     if (tooltip) {
         wcsncpy_s(m_nid.szTip, _countof(m_nid.szTip), tooltip, _TRUNCATE);
     }

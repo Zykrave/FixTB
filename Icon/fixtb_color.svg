@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="FixTB Icon">
+  <defs>
+    <!-- Gradient 1 of 2: subtle navy-to-blue rounded square background -->
+    <linearGradient id="bg-grad" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#1463F3"/>
+      <stop offset="46%" stop-color="#071A3D"/>
+      <stop offset="100%" stop-color="#1463F3"/>
+    </linearGradient>
+    <!-- Gradient 2 of 2: subtle cyan-to-blue ribbon accent -->
+    <linearGradient id="ribbon-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22C7F2"/>
+      <stop offset="100%" stop-color="#1463F3"/>
+    </linearGradient>
+    <clipPath id="icon-clip">
+      <rect x="64" y="64" width="896" height="896" rx="204"/>
+    </clipPath>
+  </defs>
+
+  <g id="background">
+    <rect x="64" y="64" width="896" height="896" rx="204" fill="url(#bg-grad)"/>
+  </g>
+
+  <g id="icon-content" clip-path="url(#icon-clip)">
+    <g id="ribbon-back">
+      <path d="M 212.0,408.0 C 175.0,468.0 250.4,528.5 410.4,546.0 L 1044.0,614.8 L 1044.0,626.8 L 298.4,533.5 C 194.4,522.5 153.0,468.0 212.0,408.0 Z" fill="#1463F3"/>
+    </g>
+
+    <g id="taskbar" transform="rotate(6.2 278.0 610.0)">
+      <path id="taskbar-body" d="M 278.0,532.0 L 1040.0,532.0 L 1040.0,688.0 L 278.0,688.0 A 78.0,78.0 0 0 1 278.0,532.0 Z" fill="#071A3D"/>
+      <path id="taskbar-border" d="M 278.0,532.0 L 1040.0,532.0 L 1040.0,688.0 L 278.0,688.0 A 78.0,78.0 0 0 1 278.0,532.0 Z" fill="none" stroke="url(#ribbon-grad)" stroke-width="10"/>
+
+      <g id="taskbar-icons">
+        <!-- App tile: rounded square with small circle cut out -->
+        <g id="icon-app-tile" transform="translate(306 610)">
+          <path d="M -22,-34 L 22,-34 A 12,12 0 0 1 34,-22 L 34,22 A 12,12 0 0 1 22,34 L -22,34 A 12,12 0 0 1 -34,22 L -34,-22 A 12,12 0 0 1 -22,-34 Z M 0,-13 A 13,13 0 1 0 0,13 A 13,13 0 1 0 0,-13 Z" fill="#22C7F2" fill-rule="evenodd"/>
+        </g>
+
+        <!-- Folder symbol -->
+        <g id="icon-folder" transform="translate(428 610)">
+          <path d="M -30,-27 L -9,-27 C -5,-27 -2,-25 0,-21 L 3,-17 L 30,-17 A 8,8 0 0 1 38,-9 L 38,20 A 8,8 0 0 1 30,28 L -30,28 A 8,8 0 0 1 -38,20 L -38,-19 A 8,8 0 0 1 -30,-27 Z" fill="#22C7F2"/>
+        </g>
+
+        <!-- Generic globe symbol -->
+        <g id="icon-globe" transform="translate(550 610)" fill="none" stroke="#22C7F2" stroke-width="7.5" stroke-linecap="round">
+          <circle cx="0" cy="0" r="32"/>
+          <ellipse cx="0" cy="0" rx="14" ry="32"/>
+          <line x1="-31" y1="0" x2="31" y2="0"/>
+        </g>
+
+        <!-- Taskbar separator -->
+        <line id="taskbar-divider" x1="638" y1="572" x2="638" y2="648" stroke="#1463F3" stroke-width="4.5" stroke-linecap="round"/>
+
+        <!-- Up chevron -->
+        <g id="icon-chevron" transform="translate(706 610)">
+          <path d="M -16,8 L 0,-9 L 16,8" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+
+        <!-- Wi-Fi symbol -->
+        <g id="icon-wifi" transform="translate(788 613)">
+          <path d="M -27,-14 A 36,36 0 0 1 27,-14" fill="none" stroke="#FFFFFF" stroke-width="6.8" stroke-linecap="round"/>
+          <path d="M -17,-3 A 22,22 0 0 1 17,-3" fill="none" stroke="#FFFFFF" stroke-width="6.8" stroke-linecap="round"/>
+          <circle cx="0" cy="11" r="5.8" fill="#FFFFFF"/>
+        </g>
+
+        <!-- Speaker symbol -->
+        <g id="icon-speaker" transform="translate(866 610)">
+          <path d="M -22,-10 L -11,-10 L 3,-22 L 3,22 L -11,10 L -22,10 A 4,4 0 0 1 -26,6 L -26,-6 A 4,4 0 0 1 -22,-10 Z" fill="#FFFFFF"/>
+          <path d="M 13,-12 A 16,16 0 0 1 13,12" fill="none" stroke="#FFFFFF" stroke-width="6.2" stroke-linecap="round"/>
+          <path d="M 22,-20 A 28,28 0 0 1 22,20" fill="none" stroke="#FFFFFF" stroke-width="6.2" stroke-linecap="round"/>
+        </g>
+      </g>
+    </g>
+
+    <g id="ribbon-front">
+      <path d="M 246.9,348.0 C 134.9,350.0 106.0,424.0 106.0,522.0 C 106.0,624.0 170.0,689.2 269.6,692.5 L 1027.1,774.8 L 1027.1,763.8 L 269.6,681.5 C 188.0,678.2 138.0,612.0 138.0,522.0 C 138.0,446.0 156.0,386.0 238.0,384.0 Z" fill="url(#ribbon-grad)"/>
+    </g>
+
+    <g id="wordmark">
+      <g id="wordmark-fix" fill="#FFFFFF">
+        <path id="letter-F" d="M 194.0,456.0 L 224.9,332.0 C 236.9,284.0 267.9,264.0 315.9,264.0 L 399.9,264.0 L 390.4,302.0 L 300.4,302.0 C 280.4,302.0 272.7,309.0 268.4,326.0 L 262.9,348.0 L 350.9,348.0 L 342.0,384.0 L 254.0,384.0 L 236.0,456.0 Z"/>
+        <path id="letter-i-stem" d="M 370.0,456.0 L 403.9,320.0 L 443.9,320.0 L 410.0,456.0 Z"/>
+        <circle id="letter-i-dot" cx="432.4" cy="286.0" r="21.5"/>
+        <path id="letter-x" d="M 461.9,320.0 L 507.9,320.0 L 518.4,366.0 L 551.9,320.0 L 597.9,320.0 L 535.0,388.0 L 566.0,456.0 L 520.0,456.0 L 507.5,410.0 L 472.0,456.0 L 426.0,456.0 L 491.0,388.0 Z"/>
+      </g>
+      <g id="wordmark-tb" fill="#22C7F2">
+        <path id="letter-T" d="M 631.9,264.0 L 775.9,264.0 L 766.4,302.0 L 715.4,302.0 L 677.0,456.0 L 635.0,456.0 L 673.4,302.0 L 622.4,302.0 Z"/>
+        <path id="letter-B" d="M 744.0,456.0 L 791.9,264.0 L 865.9,264.0 C 905.9,264.0 910.4,278.0 903.4,306.0 C 894.2,343.0 879.7,353.0 854.7,357.0 C 891.7,361.0 895.7,377.0 888.7,405.0 C 879.5,442.0 860.0,456.0 824.0,456.0 Z M 812.7,341.0 L 823.6,297.0 L 851.6,297.0 C 869.6,297.0 869.6,305.0 866.2,319.0 C 862.2,335.0 856.7,341.0 838.7,341.0 Z M 792.2,423.0 L 804.2,375.0 L 838.2,375.0 C 858.2,375.0 858.0,384.0 854.2,399.0 C 850.2,415.0 842.2,423.0 824.2,423.0 Z" fill-rule="evenodd"/>
+      </g>
+    </g>
+
+    <!-- Crisp inset border matching icon silhouette -->
+    <rect x="67" y="67" width="890" height="890" rx="201" fill="none" stroke="#22C7F2" stroke-width="6"/>
+  </g>
+</svg>

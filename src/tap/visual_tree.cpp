@@ -683,11 +683,13 @@ void VisualTreeManager::RestoreAll() {
         std::lock_guard<std::mutex> lock(m_mutex);
         copy.reserve(m_elements.size());
         for (const auto& kv : m_elements) {
-            copy.push_back(kv.second);
+            if (kv.second.isModified || kv.second.hasPointerHooks) {
+                copy.push_back(kv.second);
+            }
         }
     }
 
-    m_logger.Log(L"Restoring %zu tracked taskbar element(s).", copy.size());
+    m_logger.Log(L"Restoring %zu modified taskbar element(s).", copy.size());
     for (const auto& entry : copy) {
         RunOnDispatcher(entry.dispatcher, [this, entry]() {
             RestoreElement(entry);

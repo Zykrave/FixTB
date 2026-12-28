@@ -9,6 +9,7 @@ namespace fixtb {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"FixTB_HiddenHostWindow";
+constexpr UINT kDeferredAttachMsg    = WM_APP + 10;
 
 } // namespace
 
@@ -90,7 +91,8 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) 
             L"FixTB - Crash Guard Active",
             MB_ICONWARNING | MB_OK);
     } else {
-        TryAttachToExplorer(false);
+        // Defer injection until the message pump is running so startup never freezes the UI
+        PostMessageW(m_hwnd, kDeferredAttachMsg, 0, 0);
     }
 
     UpdateTrayTooltip();
@@ -349,7 +351,7 @@ void FixTBApp::RequestShutdownAndRestore() {
     PublishSharedState(true);
 
     if (m_attachedThisRun && m_restoreDoneEvent) {
-        const DWORD waitRes = WaitForSingleObject(m_restoreDoneEvent, 1500);
+        const DWORD waitRes = WaitForSingleObject(m_restoreDoneEvent, 250);
         m_logger.Log(L"Restore-done wait result: %lu", waitRes);
     }
 }
@@ -524,6 +526,10 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
 
     switch (msg) {
+    case kDeferredAttachMsg:
+        TryAttachToExplorer(false);
+        return 0;
+
     case kTrayCallbackMsg:
         if (LOWORD(lParam) == WM_RBUTTONUP || LOWORD(lParam) == WM_CONTEXTMENU) {
             m_tray.ShowContextMenu(hwnd, m_settings);

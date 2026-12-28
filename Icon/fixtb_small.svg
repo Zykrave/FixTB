@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="FixTB Small Icon">
+  <g id="small-mark" fill="currentColor" color="#071A3D">
+    <!-- Sweeping ribbon flowing from upper-left into bottom rim of tilted taskbar -->
+    <path id="ribbon"
+      d="M 484,218
+         C 316,204 166,274 114,424
+         C 68,556 122,702 276,738
+         L 820,814
+         C 898,825 948,778 948,708
+         L 948,668
+         C 948,600 902,550 830,540
+         L 360,474
+         C 278,462 246,418 264,358
+         C 282,298 346,278 446,282
+         C 482,284 510,256 484,218 Z
+         M 340,564
+         L 814,631
+         C 844,635 860,654 860,682
+         C 860,714 838,736 806,732
+         L 332,665
+         C 302,661 286,642 286,614
+         C 286,582 308,560 340,564 Z"
+      fill-rule="evenodd"/>
+  </g>
+</svg>
