@@ -333,13 +333,6 @@ void SettingsWindow::SyncCrashGuardReset() {
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
-void SettingsWindow::RefreshUpdateStatus(const std::wstring& statusText) {
-    m_updateStatus = statusText;
-    if (m_hwnd && m_page == SettingsPage::About) {
-        InvalidateRect(m_hwnd, nullptr, FALSE);
-    }
-}
-
 bool SettingsWindow::CreateGraphicsResources() {
     if (!m_d2dFactory) {
         D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &m_d2dFactory);
@@ -645,19 +638,6 @@ void SettingsWindow::RebuildLayout() {
         }
         {
             ControlRect c{};
-            c.id = kCtrlAutoUpdate;
-            c.kind = ControlKind::Toggle;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 58.0f);
-            c.scrollable = true;
-            c.enabled = true;
-            c.accessibleName = L"Automatic updates";
-            c.accessibleValue = m_draft.autoUpdateEnabled ? L"On" : L"Off";
-            c.role = ROLE_SYSTEM_CHECKBUTTON;
-            m_controls.push_back(c);
-            y += 68.0f;
-        }
-        {
-            ControlRect c{};
             c.id = kCtrlEnableLogging;
             c.kind = ControlKind::Toggle;
             c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 58.0f);
@@ -744,18 +724,6 @@ void SettingsWindow::RebuildLayout() {
             c.enabled = true;
             c.accessibleName = L"GitHub Repository";
             c.role = ROLE_SYSTEM_LINK;
-            m_controls.push_back(c);
-        }
-        y += 52.0f;
-        {
-            ControlRect c{};
-            c.id = kCtrlCheckUpdates;
-            c.kind = ControlKind::Button;
-            c.rect = D2D1::RectF(contentX, y, contentX + 200.0f, y + 38.0f);
-            c.scrollable = true;
-            c.enabled = true;
-            c.accessibleName = L"Check for updates";
-            c.role = ROLE_SYSTEM_PUSHBUTTON;
             m_controls.push_back(c);
         }
         y += 64.0f;
@@ -1031,9 +999,6 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         if (const auto* c = findCtrl(kCtrlStartWithWindows)) {
             DrawToggleRow(*c, L"Start with Windows", L"Launch FixTB automatically when you sign in (HKCU Run, no admin rights).", m_draft.startWithWindows, true, m_showFocusRect && m_focusId == c->id);
         }
-        if (const auto* c = findCtrl(kCtrlAutoUpdate)) {
-            DrawToggleRow(*c, L"Automatic updates", L"Check GitHub Releases once daily and silently install signed updates.", m_draft.autoUpdateEnabled, true, m_showFocusRect && m_focusId == c->id);
-        }
         if (const auto* c = findCtrl(kCtrlEnableLogging)) {
             DrawToggleRow(*c, L"Enable Logging", L"Writes bounded diagnostic logs (max 256 KB each) to %LOCALAPPDATA%\\FixTB.", m_draft.enableLogging, true, m_showFocusRect && m_focusId == c->id);
         }
@@ -1078,7 +1043,7 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
             m_rt->DrawText(build.c_str(), static_cast<UINT32>(build.size()), m_fmtBody,
                            D2D1::RectF(contentX + 74.0f, 44.0f, contentX + contentW, 108.0f), m_brush);
         }
-        const wchar_t* privacy = L"Event-driven native C++20. Zero telemetry or admin rights. Only connects to GitHub for updates.";
+        const wchar_t* privacy = L"Event-driven native C++20. Zero network access, telemetry, or admin rights required.";
         if (m_fmtSmall) {
             m_rt->DrawText(privacy, static_cast<UINT32>(wcslen(privacy)), m_fmtSmall,
                            D2D1::RectF(contentX, 106.0f, contentX + contentW, 134.0f), m_brush);
@@ -1089,17 +1054,6 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         }
         if (const auto* c = findCtrl(kCtrlOpenRepo)) {
             DrawButton(*c, L"GitHub Repository", false, true, m_showFocusRect && m_focusId == c->id);
-        }
-        if (const auto* c = findCtrl(kCtrlCheckUpdates)) {
-            DrawButton(*c, L"Check for updates", false, true, m_showFocusRect && m_focusId == c->id);
-            const std::wstring st = m_updateStatus.empty() && m_callbacks.getUpdateStatus
-                ? m_callbacks.getUpdateStatus()
-                : m_updateStatus;
-            if (!st.empty() && m_fmtSmall) {
-                m_brush->SetColor(kColMuted);
-                m_rt->DrawText(st.c_str(), static_cast<UINT32>(st.size()), m_fmtSmall,
-                               D2D1::RectF(c->rect.right + 14.0f, c->rect.top, contentX + contentW, c->rect.bottom), m_brush);
-            }
         }
     }
 
@@ -1528,7 +1482,6 @@ void SettingsWindow::ActivateControl(ControlId id) {
         return;
 
     case kCtrlStartWithWindows: m_draft.startWithWindows = !m_draft.startWithWindows; break;
-    case kCtrlAutoUpdate:       m_draft.autoUpdateEnabled = !m_draft.autoUpdateEnabled; EmitPreview(); break;
     case kCtrlEnableLogging:    m_draft.enableLogging = !m_draft.enableLogging; EmitPreview(); break;
     case kCtrlVolumeControl:    m_draft.volumeControlEnabled = !m_draft.volumeControlEnabled; EmitPreview(); break;
     case kCtrlDockAnimation:    m_draft.dockAnimationEnabled = !m_draft.dockAnimationEnabled; EmitPreview(); break;
@@ -1556,13 +1509,6 @@ void SettingsWindow::ActivateControl(ControlId id) {
     }
     case kCtrlOpenRepo:
         ShellExecuteW(m_hwnd, L"open", L"https://github.com/Zykrave/FixTB", nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    case kCtrlCheckUpdates:
-        m_updateStatus = L"Checking for updates...";
-        if (m_callbacks.onCheckUpdates) {
-            m_callbacks.onCheckUpdates();
-        }
-        InvalidateRect(m_hwnd, nullptr, FALSE);
         return;
 
     case kCtrlOk:

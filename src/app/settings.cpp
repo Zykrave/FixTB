@@ -98,14 +98,8 @@ AppSettings LoadSettings() {
     s.dockAnimationEnabled = ReadInt(path.c_str(), kSectionApp, L"DockAnimationEnabled", 0) != 0;
     s.dockHoverScalePct = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct), 105, 160);
 
-    s.autoUpdateEnabled = ReadInt(path.c_str(), kSectionApp, L"AutoUpdateEnabled", 1) != 0;
     s.enableLogging = ReadInt(path.c_str(), kSectionApp, L"EnableLogging", 0) != 0;
     s.firstRunWelcomeShown = ReadInt(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", 0) != 0;
-
-    wchar_t failedVer[64]{};
-    GetPrivateProfileStringW(kSectionApp, L"FailedUpdateVersion", L"", failedVer, _countof(failedVer), path.c_str());
-    s.failedUpdateVersion = failedVer;
-
     EnsureStartupEntryHasFlag();
     s.startWithWindows = IsStartWithWindowsEnabled();
 
@@ -132,10 +126,8 @@ bool SaveSettings(const AppSettings& s) {
     ok &= WriteU32(path.c_str(), kSectionApp, L"VolumeControlEnabled", s.volumeControlEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockAnimationEnabled", s.dockAnimationEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct);
-    ok &= WriteU32(path.c_str(), kSectionApp, L"AutoUpdateEnabled", s.autoUpdateEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"EnableLogging", s.enableLogging ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", s.firstRunWelcomeShown ? 1u : 0u);
-    ok &= WriteStr(path.c_str(), kSectionApp, L"FailedUpdateVersion", s.failedUpdateVersion.c_str());
 
     ok &= WriteU32(path.c_str(), kSectionGuard, L"CrashCount", s.crashCount);
     ok &= WriteU64(path.c_str(), kSectionGuard, L"LastAttachEpochSec", s.lastAttachEpochSec);

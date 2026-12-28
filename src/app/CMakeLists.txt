@@ -9,7 +9,6 @@ set(APP_SOURCES
     settings_window.cpp
     welcome_window.cpp
     injector.cpp
-    updater.cpp
     volume.cpp
 )
 
@@ -62,8 +61,6 @@ target_link_libraries(FixTB PRIVATE
     windowscodecs
     oleaut32
     oleacc
-    winhttp
-    bcrypt
 )
 
 set_target_properties(FixTB PROPERTIES

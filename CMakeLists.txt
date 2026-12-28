@@ -31,8 +31,3 @@ endif()
 
 add_subdirectory(src/app)
 add_subdirectory(src/tap)
-
-option(FIXTB_BUILD_TESTS "Build automated updater tests" OFF)
-if(FIXTB_BUILD_TESTS)
-    add_subdirectory(tests)
-endif()

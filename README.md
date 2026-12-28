@@ -68,16 +68,11 @@ The uninstaller closes FixTB cleanly (restoring the normal taskbar first), remov
 
 > **Note on locked DLL cleanup without admin rights:** Scheduling a locked file for deletion on next reboot (`MOVEFILE_DELAY_UNTIL_REBOOT`) requires administrator privileges in Windows. Because FixTB's uninstaller runs without admin rights, if `explorer.exe` still has the extracted DLL loaded, the uninstaller asks whether to restart **Windows Explorer** to remove it immediately — or leave it in `%LOCALAPPDATA%\FixTB\tap` until your next sign-out/restart.
 
-## Automatic Updates
-FixTB includes a silent, signed auto-updater (enabled by default; toggle in **Settings → Behavior** or during install). This is the **only** network access in FixTB — no telemetry or personal data is sent.
-- Checks `https://api.github.com/repos/Zykrave/FixTB/releases/latest` over HTTPS (WinHTTP, TLS 1.2+) shortly after startup and once every 24 hours.
-- Verifies a detached **ECDSA P-256** signature (`update-manifest.json.sig`) using Windows CNG (`bcrypt`) against the embedded public key, plus the **SHA-256** hash of the exact downloaded file (`FixTB-Setup-x64.exe` for installed, `FixTB.exe` for portable).
-- Unsigned, tampered, hash-mismatched, or older versions are rejected.
-- Waits if the Settings window is open. A separate update helper backs up the old `FixTB.exe`, starts the new build, waits for a health signal, and automatically rolls back (and permanently skips the broken version) if it crashes or times out.
-- Never restarts `explorer.exe` or the PC, and silent upgrades never overwrite your existing user settings (such as **Start with Windows** or **Automatic updates**).
+## Project Status
+FixTB is a **personal project** with **no official releases** and **no network access, auto-updater, or telemetry**.
 
 ## Building
-All builds run in GitHub Actions (`.github/workflows/build.yml`) on `windows-latest` (Release x64). Pushing a version tag (`vX.Y.Z` matching `CMakeLists.txt` and `installer/FixTB.iss`) runs `.github/workflows/release.yml` to build, sign, and upload a **draft** GitHub Release.
+All builds run in GitHub Actions (`.github/workflows/build.yml`) on `windows-latest` (Release x64). Each push uploads build artifacts (`FixTB-win-x64.zip` and `FixTB-Setup-x64.exe`).
 
 ## Performance Targets (Unverified Until Measured on Target PC)
 - Idle CPU: target ~0% (not yet measured on target PC)

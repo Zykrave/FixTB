@@ -10,8 +10,6 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"FixTB_HiddenHostWindow";
 constexpr UINT kDeferredAttachMsg    = WM_APP + 10;
-constexpr UINT kUpdateReadyMsg       = WM_APP + 11;
-constexpr UINT kUpdateStatusMsg      = WM_APP + 12;
 
 } // namespace
 
@@ -30,13 +28,7 @@ FixTBApp::~FixTBApp() {
     }
 }
 
-int FixTBApp::Run(
-    HINSTANCE hInstance,
-    bool forceLogging,
-    bool resetCrashGuard,
-    bool isStartupLaunch,
-    const std::wstring& updatedFrom,
-    const std::wstring& healthEventName) {
+int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, bool isStartupLaunch) {
     m_hInstance = hInstance;
     m_settings = LoadSettings();
 
@@ -80,21 +72,6 @@ int FixTBApp::Run(
     if (!m_tray.Create(m_hwnd, L"FixTB")) {
         m_logger.Log(L"Failed to create tray icon");
     }
-
-    // Signal "started successfully" to the update helper (if this launch is a new update).
-    if (!healthEventName.empty()) {
-        if (HANDLE hEvt = OpenEventW(EVENT_MODIFY_STATE, FALSE, healthEventName.c_str())) {
-            SetEvent(hEvt);
-            CloseHandle(hEvt);
-            m_logger.Log(L"Signaled update health event.");
-        }
-    }
-
-    if (!updatedFrom.empty()) {
-        m_tray.ShowBalloon(L"FixTB Updated", L"FixTB updated to v" FIXTB_VERSION_W L".", NIIF_INFO);
-    }
-
-    m_updater.StartSchedule(m_hwnd, m_settings.autoUpdateEnabled, &m_logger);
 
     m_monitors.Start(m_hwnd, [this](const std::vector<TaskbarMonitorInfo>& monitors) {
         HandleMonitorsChanged(monitors);
@@ -373,32 +350,8 @@ void FixTBApp::ResetCrashGuard(bool reattach) {
 void FixTBApp::ApplyLiveSettings(const AppSettings& s) {
     m_logger.SetEnabled(s.enableLogging);
     m_volume.SetEnabled(s.volumeControlEnabled, &m_logger);
-    m_updater.SetAutoEnabled(s.autoUpdateEnabled);
     UpdateTrayTooltip();
     PublishSharedState(false);
-}
-
-void FixTBApp::TriggerUpdateCheck(bool manual) {
-    m_updater.CheckNow(
-        manual,
-        m_settings.failedUpdateVersion,
-        [this](const std::wstring& /*status*/) {
-            if (m_hwnd) PostMessageW(m_hwnd, kUpdateStatusMsg, 0, 0);
-        },
-        [this]() {
-            if (m_hwnd) PostMessageW(m_hwnd, kUpdateReadyMsg, 0, 0);
-        });
-}
-
-void FixTBApp::ApplyPendingUpdateIfSafe() {
-    if (m_settingsWindow.IsOpen() || m_welcomeWindow.IsOpen() || m_shuttingDown) {
-        return;
-    }
-    if (m_updater.HasPendingUpdate()) {
-        if (m_updater.TryLaunchPendingUpdate(GetCurrentProcessId(), GetSettingsFilePath())) {
-            PostQuitMessage(0);
-        }
-    }
 }
 
 void FixTBApp::OpenWelcomeWindow() {
@@ -442,23 +395,15 @@ void FixTBApp::OpenSettingsWindow() {
         }
         SaveSettings(m_settings);
         ApplyLiveSettings(m_settings);
-        ApplyPendingUpdateIfSafe();
     };
     cb.onRevert = [this](const AppSettings& snapshot) {
         // Discard unconfirmed live preview changes without writing to disk.
         m_settings = snapshot;
         ApplyLiveSettings(m_settings);
-        ApplyPendingUpdateIfSafe();
     };
     cb.onResetCrashGuard = [this]() {
         // Immediate persisted action — not reversed by Cancel.
         ResetCrashGuard(true);
-    };
-    cb.onCheckUpdates = [this]() {
-        TriggerUpdateCheck(true);
-    };
-    cb.getUpdateStatus = [this]() {
-        return m_updater.GetLastStatus();
     };
 
     m_settingsWindow.Open(m_hInstance, m_hwnd, m_settings, std::move(cb));
@@ -661,22 +606,7 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_TIMER:
         if (wParam == MonitorTracker::kSettleTimerId) {
             m_monitors.HandleSettleTimer();
-        } else if (wParam == AutoUpdater::kInitialCheckTimerId || wParam == AutoUpdater::kDailyCheckTimerId) {
-            m_updater.HandleTimer(wParam);
-            if (m_settings.autoUpdateEnabled) {
-                TriggerUpdateCheck(false);
-            }
         }
-        return 0;
-
-    case kUpdateStatusMsg:
-        if (m_settingsWindow.IsOpen()) {
-            m_settingsWindow.RefreshUpdateStatus(m_updater.GetLastStatus());
-        }
-        return 0;
-
-    case kUpdateReadyMsg:
-        ApplyPendingUpdateIfSafe();
         return 0;
 
     case kDeferredAttachMsg:

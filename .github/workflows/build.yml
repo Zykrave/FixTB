@@ -22,19 +22,14 @@ jobs:
           node scripts/make-icons.mjs build/icons
           node scripts/make-settings-art.mjs build/icons
 
-      - name: Configure CMake (MSVC x64 Release, single EXE + tests)
-        run: cmake -B build -A x64 -DFIXTB_EMBED_TAP_DLL=ON -DFIXTB_BUILD_TESTS=ON
+      - name: Configure CMake (MSVC x64 Release, single EXE)
+        run: cmake -B build -A x64 -DFIXTB_EMBED_TAP_DLL=ON
 
       - name: Build FixTB.ExplorerTap.dll (Release x64)
         run: cmake --build build --config Release --target FixTB.ExplorerTap --parallel
 
       - name: Build FixTB.exe with embedded DLL and icons (Release x64)
         run: cmake --build build --config Release --target FixTB --parallel
-
-      - name: Build and run updater unit & rollback tests
-        run: |
-          cmake --build build --config Release --target updater_test crash_stub --parallel
-          ./build/tests/Release/updater_test.exe
 
       - name: Build Inno Setup installer (FixTB-Setup-x64.exe)
         shell: pwsh

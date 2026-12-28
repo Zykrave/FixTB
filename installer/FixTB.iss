@@ -37,7 +37,6 @@ CloseApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "autoupdate"; Description: "Check for and install updates automatically"; GroupDescription: "Additional options:"
 Name: "startup"; Description: "Start FixTB with Windows"; GroupDescription: "Additional options:"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional options:"; Flags: unchecked
 
@@ -51,18 +50,12 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; Uses the exact same HKCU Run entry and --startup flag as FixTB.exe so they never disagree.
-; Never modifies the startup entry during a silent update.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FixTB"; ValueData: """{app}\{#MyAppExeName}"" --startup"; Tasks: startup; Check: not IsSilentUpdate; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FixTB"; ValueData: """{app}\{#MyAppExeName}"" --startup"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Check: not IsSilentUpdate; Flags: postinstall skipifsilent nowait
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: postinstall skipifsilent nowait
 
 [Code]
-function IsSilentUpdate: Boolean;
-begin
-  Result := (ExpandConstant('{param:SILENTUPDATE|0}') = '1');
-end;
-
 procedure CloseRunningFixTB(ExePath: string);
 var
   ResultCode: Integer;
@@ -82,27 +75,6 @@ begin
   ExistingExe := ExpandConstant('{app}\{#MyAppExeName}');
   // Only closes FixTB.exe — never closes or restarts explorer.exe during install/upgrade.
   CloseRunningFixTB(ExistingExe);
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  DataDir: string;
-  IniPath: string;
-begin
-  if (CurStep = ssPostInstall) and (not IsSilentUpdate) then
-  begin
-    DataDir := ExpandConstant('{localappdata}\FixTB');
-    IniPath := DataDir + '\settings.ini';
-    // Only seed AutoUpdateEnabled on a fresh install (never overwrite existing user settings).
-    if not FileExists(IniPath) then
-    begin
-      ForceDirectories(DataDir);
-      if WizardIsTaskSelected('autoupdate') then
-        SetIniString('FixTB', 'AutoUpdateEnabled', '1', IniPath)
-      else
-        SetIniString('FixTB', 'AutoUpdateEnabled', '0', IniPath);
-    end;
-  end;
 end;
 
 function AnyDllLocked(TapDir: string): Boolean;
