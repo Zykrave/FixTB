@@ -1,9 +1,6 @@
 #include "volume.hpp"
 #include "logger.hpp"
 
-#include <mmdeviceapi.h>
-#include <endpointvolume.h>
-#include <algorithm>
 #include <cwchar>
 
 namespace fixtb {
@@ -66,40 +63,18 @@ void TaskbarVolumeControl::AdjustMasterVolume(int wheelDelta) {
         return;
     }
 
-    IMMDeviceEnumerator* enumerator = nullptr;
-    HRESULT hr = CoCreateInstance(
-        __uuidof(MMDeviceEnumerator),
-        nullptr,
-        CLSCTX_INPROC_SERVER,
-        __uuidof(IMMDeviceEnumerator),
-        reinterpret_cast<void**>(&enumerator));
-    if (FAILED(hr) || !enumerator) {
-        return;
-    }
+    // Use native Windows media volume keys so Windows handles the step size
+    // and displays the native volume flyout OSD.
+    const WORD vk = (wheelDelta > 0) ? VK_VOLUME_UP : VK_VOLUME_DOWN;
 
-    IMMDevice* device = nullptr;
-    hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    if (SUCCEEDED(hr) && device) {
-        IAudioEndpointVolume* endpoint = nullptr;
-        hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void**>(&endpoint));
-        if (SUCCEEDED(hr) && endpoint) {
-            float level = 0.0f;
-            if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&level))) {
-                const float notches = static_cast<float>(wheelDelta) / static_cast<float>(WHEEL_DELTA);
-                const float next = std::clamp(level + notches * 0.02f, 0.0f, 1.0f);
-                endpoint->SetMasterVolumeLevelScalar(next, nullptr);
-                if (next > 0.0f) {
-                    BOOL muted = FALSE;
-                    if (SUCCEEDED(endpoint->GetMute(&muted)) && muted) {
-                        endpoint->SetMute(FALSE, nullptr);
-                    }
-                }
-            }
-            endpoint->Release();
-        }
-        device->Release();
-    }
-    enumerator->Release();
+    INPUT inputs[2]{};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = vk;
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = vk;
+    inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+
+    SendInput(2, inputs, sizeof(INPUT));
 }
 
 LRESULT CALLBACK TaskbarVolumeControl::MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
