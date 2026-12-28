@@ -225,7 +225,16 @@ void TapSite::ReadStateSnapshot(SharedState& out) const {
     if (!m_sharedState || m_sharedState->magic != kSharedMagic) {
         return;
     }
-    std::memcpy(&out, m_sharedState, sizeof(SharedState));
+
+    // Retry if FixTB.exe updated SharedState concurrently
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const LONG seqBefore = InterlockedCompareExchange(&m_sharedState->sequence, 0, 0);
+        std::memcpy(&out, m_sharedState, sizeof(SharedState));
+        const LONG seqAfter = InterlockedCompareExchange(&m_sharedState->sequence, 0, 0);
+        if (seqBefore == seqAfter) {
+            return;
+        }
+    }
 }
 
 void TapSite::HandleConfigUpdate() {

@@ -217,18 +217,19 @@ void VisualTreeManager::RegisterCandidate(
         m_elements[handle] = entry;
     }
 
-    const TaskbarStyle style = stateSnapshot ? SelectStyleForObject(depObj, *stateSnapshot) : TaskbarStyle{};
+    const SharedState stateCopy = stateSnapshot ? *stateSnapshot : SharedState{};
 
-    RunOnUiThread(depObj, [this, handle, style]() {
+    RunOnUiThread(depObj, [this, handle, stateCopy]() {
         TrackedElement localCopy{};
+        TaskbarStyle style = stateCopy.defaultStyle;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             auto it = m_elements.find(handle);
             if (it == m_elements.end()) {
                 return;
             }
-            if (!it->second.hasOriginalBrush) {
-                if (auto obj = it->second.object.get()) {
+            if (auto obj = it->second.object.get()) {
+                if (!it->second.hasOriginalBrush) {
                     Brush orig{ nullptr };
                     double origOpacity = 1.0;
                     if (TryGetBrush(obj, orig, origOpacity)) {
@@ -237,6 +238,7 @@ void VisualTreeManager::RegisterCandidate(
                         it->second.hasOriginalBrush = true;
                     }
                 }
+                style = SelectStyleForObject(obj, stateCopy);
             }
             localCopy = it->second;
         }
@@ -313,8 +315,13 @@ void VisualTreeManager::ApplyState(const SharedState& stateSnapshot) {
         if (!obj) {
             continue;
         }
-        const TaskbarStyle style = SelectStyleForObject(obj, stateSnapshot);
-        RunOnUiThread(obj, [this, entry, style]() {
+        RunOnUiThread(obj, [this, entry, stateSnapshot]() {
+            auto liveObj = entry.object.get();
+            if (!liveObj) {
+                return;
+            }
+            // SelectStyleForObject reads XamlRoot/Size, so it must run on the UI thread.
+            const TaskbarStyle style = SelectStyleForObject(liveObj, stateSnapshot);
             ApplyToElement(entry, style);
         });
     }
