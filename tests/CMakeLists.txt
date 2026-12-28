@@ -1,4 +1,4 @@
-add_executable(crash_stub crash_stub.cpp)
+add_executable(crash_stub WIN32 crash_stub.cpp)
 
 add_executable(updater_test
     updater_test.cpp
