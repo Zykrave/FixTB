@@ -394,6 +394,22 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
     case kCmdMaxAcrylic: m_settings.maximizedMode = MaximizedMode::Acrylic; changed = true; break;
     case kCmdMaxSolid:   m_settings.maximizedMode = MaximizedMode::Solid;   changed = true; break;
 
+    case kCmdMaxPickColor:
+        if (TrayIcon::PickColor(m_hwnd, m_settings.maximizedColorR, m_settings.maximizedColorG, m_settings.maximizedColorB)) {
+            if (m_settings.maximizedMode != MaximizedMode::Acrylic && m_settings.maximizedMode != MaximizedMode::Solid) {
+                m_settings.maximizedMode = MaximizedMode::Solid;
+            }
+            changed = true;
+        }
+        break;
+
+    case kCmdMaxOpacity100: m_settings.maximizedOpacity = 255; changed = true; break;
+    case kCmdMaxOpacity85:  m_settings.maximizedOpacity = 217; changed = true; break;
+    case kCmdMaxOpacity70:  m_settings.maximizedOpacity = 179; changed = true; break;
+    case kCmdMaxOpacity50:  m_settings.maximizedOpacity = 128; changed = true; break;
+    case kCmdMaxOpacity30:  m_settings.maximizedOpacity = 77;  changed = true; break;
+    case kCmdMaxOpacity15:  m_settings.maximizedOpacity = 38;  changed = true; break;
+
     case kCmdStartWithWindows: {
         const bool target = !m_settings.startWithWindows;
         std::wstring err;

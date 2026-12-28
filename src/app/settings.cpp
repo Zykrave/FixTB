@@ -88,6 +88,9 @@ AppSettings LoadSettings() {
     if (maxMode <= static_cast<UINT>(MaximizedMode::Solid)) {
         s.maximizedMode = static_cast<MaximizedMode>(maxMode);
     }
+    s.maximizedColorR = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedColorR", s.normalStyle.r), 0, 255));
+    s.maximizedColorG = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedColorG", s.normalStyle.g), 0, 255));
+    s.maximizedColorB = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedColorB", s.normalStyle.b), 0, 255));
     s.maximizedOpacity = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedOpacity", s.maximizedOpacity), 0, 255));
 
     s.enableLogging = ReadInt(path.c_str(), kSectionApp, L"EnableLogging", 0) != 0;
@@ -109,6 +112,9 @@ bool SaveSettings(const AppSettings& s) {
     ok &= WriteU32(path.c_str(), kSectionApp, L"ColorB", s.normalStyle.b);
     ok &= WriteU32(path.c_str(), kSectionApp, L"Opacity", s.normalStyle.a);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedMode", static_cast<uint32_t>(s.maximizedMode));
+    ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorR", s.maximizedColorR);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorG", s.maximizedColorG);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorB", s.maximizedColorB);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedOpacity", s.maximizedOpacity);
     ok &= WriteU32(path.c_str(), kSectionApp, L"EnableLogging", s.enableLogging ? 1u : 0u);
 
@@ -168,9 +174,9 @@ TaskbarStyle ResolveMaximizedStyle(const AppSettings& s) {
     case MaximizedMode::Clear:
         return TaskbarStyle{ TaskbarMode::Clear, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, 0x00 };
     case MaximizedMode::Acrylic:
-        return TaskbarStyle{ TaskbarMode::Acrylic, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, s.maximizedOpacity };
+        return TaskbarStyle{ TaskbarMode::Acrylic, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity };
     case MaximizedMode::Solid:
-        return TaskbarStyle{ TaskbarMode::Solid, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, s.maximizedOpacity };
+        return TaskbarStyle{ TaskbarMode::Solid, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity };
     default:
         return s.normalStyle;
     }

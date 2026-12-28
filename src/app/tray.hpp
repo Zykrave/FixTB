@@ -28,6 +28,14 @@ enum MenuCommandId : UINT {
     kCmdMaxClear   = 1202,
     kCmdMaxAcrylic = 1203,
     kCmdMaxSolid   = 1204,
+    kCmdMaxPickColor = 1205,
+
+    kCmdMaxOpacity100 = 1210,
+    kCmdMaxOpacity85  = 1211,
+    kCmdMaxOpacity70  = 1212,
+    kCmdMaxOpacity50  = 1213,
+    kCmdMaxOpacity30  = 1214,
+    kCmdMaxOpacity15  = 1215,
 
     kCmdStartWithWindows = 1301,
     kCmdToggleLogging    = 1302,

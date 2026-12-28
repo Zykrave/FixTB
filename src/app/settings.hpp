@@ -16,6 +16,9 @@ enum class MaximizedMode : uint32_t {
 struct AppSettings {
     TaskbarStyle normalStyle{ TaskbarMode::Clear, 0x1C, 0x1C, 0x1C, 0xCC };
     MaximizedMode maximizedMode = MaximizedMode::Normal;
+    uint8_t maximizedColorR = 0x1C;
+    uint8_t maximizedColorG = 0x1C;
+    uint8_t maximizedColorB = 0x1C;
     uint8_t maximizedOpacity = 0xE6; // ~90%
 
     bool startWithWindows = false;

@@ -108,6 +108,31 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
 
         UINT checkedMax = kCmdMaxUseSame + static_cast<UINT>(settings.maximizedMode);
         CheckMenuRadioItem(maxMenu, kCmdMaxUseSame, kCmdMaxSolid, checkedMax, MF_BYCOMMAND);
+
+        AppendMenuW(maxMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(maxMenu, MF_STRING, kCmdMaxPickColor, L"Pick Color...");
+
+        HMENU maxOpacityMenu = CreatePopupMenu();
+        if (maxOpacityMenu) {
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity100, L"100%");
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity85,  L"85%");
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity70,  L"70%");
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity50,  L"50%");
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity30,  L"30%");
+            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity15,  L"15%");
+
+            UINT checkedMaxOp = kCmdMaxOpacity85;
+            if (settings.maximizedOpacity >= 242) checkedMaxOp = kCmdMaxOpacity100;
+            else if (settings.maximizedOpacity >= 200) checkedMaxOp = kCmdMaxOpacity85;
+            else if (settings.maximizedOpacity >= 155) checkedMaxOp = kCmdMaxOpacity70;
+            else if (settings.maximizedOpacity >= 105) checkedMaxOp = kCmdMaxOpacity50;
+            else if (settings.maximizedOpacity >= 60)  checkedMaxOp = kCmdMaxOpacity30;
+            else checkedMaxOp = kCmdMaxOpacity15;
+
+            CheckMenuRadioItem(maxOpacityMenu, kCmdMaxOpacity100, kCmdMaxOpacity15, checkedMaxOp, MF_BYCOMMAND);
+            AppendMenuW(maxMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(maxOpacityMenu), L"Opacity");
+        }
+
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(maxMenu), L"When Maximized");
     }
 
