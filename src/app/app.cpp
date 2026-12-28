@@ -1,0 +1,479 @@
+#include "app.hpp"
+
+#include "injector.hpp"
+
+#include <cstdio>
+#include <cwchar>
+
+namespace fixtb {
+namespace {
+
+constexpr wchar_t kWindowClassName[] = L"FixTB_HiddenHostWindow";
+
+} // namespace
+
+FixTBApp::FixTBApp() = default;
+
+FixTBApp::~FixTBApp() {
+    m_monitors.Stop();
+    m_tray.Destroy();
+    DestroySharedIpc();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+}
+
+int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) {
+    m_hInstance = hInstance;
+    m_settings = LoadSettings();
+
+    if (forceLogging) {
+        m_settings.enableLogging = true;
+    }
+    if (resetCrashGuard) {
+        m_settings.crashCount = 0;
+        m_settings.lastAttachEpochSec = 0;
+        m_settings.crashGuardTripped = false;
+        SaveSettings(m_settings);
+    }
+
+    m_logger.SetEnabled(m_settings.enableLogging);
+    m_logger.Log(L"FixTB starting (mode=%s, log=%d, crashCount=%u, guardTripped=%d)",
+                 ModeToString(m_settings.normalStyle.mode),
+                 m_settings.enableLogging ? 1 : 0,
+                 m_settings.crashCount,
+                 m_settings.crashGuardTripped ? 1 : 0);
+
+    m_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
+
+    if (!CreateSharedIpc()) {
+        MessageBoxW(nullptr, L"FixTB could not initialize local IPC resources.", L"FixTB", MB_ICONERROR | MB_OK);
+        return 1;
+    }
+
+    if (!CreateMessageWindow(hInstance)) {
+        MessageBoxW(nullptr, L"FixTB could not create its hidden event window.", L"FixTB", MB_ICONERROR | MB_OK);
+        return 1;
+    }
+
+    if (!m_tray.Create(m_hwnd, L"FixTB")) {
+        m_logger.Log(L"Failed to create tray icon");
+    }
+
+    m_monitors.Start([this](const std::vector<TaskbarMonitorInfo>& monitors) {
+        HandleMonitorsChanged(monitors);
+    });
+
+    PublishSharedState(false);
+
+    if (m_settings.crashGuardTripped) {
+        m_logger.Log(L"Crash guard is already tripped; skipping automatic injection.");
+        MessageBoxW(
+            m_hwnd,
+            L"FixTB crash-loop guard is active because Explorer restarted repeatedly after injection.\n\n"
+            L"Automatic styling is paused. To reset:\n"
+            L"- Right-click the FixTB tray icon and click \"Reset Crash Guard\", or\n"
+            L"- Run FixTB.exe --reset-crash-guard, or\n"
+            L"- Remove the [CrashGuard] entries in %LOCALAPPDATA%\\FixTB\\settings.ini.",
+            L"FixTB - Crash Guard Active",
+            MB_ICONWARNING | MB_OK);
+    } else {
+        TryAttachToExplorer(false);
+    }
+
+    UpdateTrayTooltip();
+
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    RequestShutdownAndRestore();
+    m_logger.Log(L"FixTB exited cleanly.");
+    return static_cast<int>(msg.wParam);
+}
+
+bool FixTBApp::CreateMessageWindow(HINSTANCE hInstance) {
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = &FixTBApp::WindowProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = kWindowClassName;
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return false;
+    }
+
+    // IMPORTANT: Hidden top-level window (NOT HWND_MESSAGE) so broadcast messages
+    // such as TaskbarCreated, WM_DISPLAYCHANGE, and WM_SETTINGCHANGE are received.
+    m_hwnd = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kWindowClassName,
+        L"FixTB",
+        WS_POPUP,
+        0, 0, 0, 0,
+        nullptr,
+        nullptr,
+        hInstance,
+        this);
+    return m_hwnd != nullptr;
+}
+
+bool FixTBApp::CreateSharedIpc() {
+    m_configEvent = CreateEventW(nullptr, FALSE, FALSE, kConfigEventName);
+    m_restoreDoneEvent = CreateEventW(nullptr, FALSE, FALSE, kRestoreDoneEvent);
+    if (!m_configEvent || !m_restoreDoneEvent) {
+        return false;
+    }
+
+    m_sharedMap = CreateFileMappingW(
+        INVALID_HANDLE_VALUE,
+        nullptr,
+        PAGE_READWRITE,
+        0,
+        sizeof(SharedState),
+        kSharedMemoryName);
+    if (!m_sharedMap) {
+        return false;
+    }
+
+    m_sharedState = static_cast<SharedState*>(
+        MapViewOfFile(m_sharedMap, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedState)));
+    if (!m_sharedState) {
+        return false;
+    }
+
+    ZeroMemory(m_sharedState, sizeof(SharedState));
+    m_sharedState->magic = kSharedMagic;
+    m_sharedState->version = kSharedVersion;
+    m_sharedState->hostPid = GetCurrentProcessId();
+    m_sharedState->enableLogging = m_settings.enableLogging ? 1 : 0;
+    return true;
+}
+
+void FixTBApp::DestroySharedIpc() {
+    if (m_sharedState) {
+        UnmapViewOfFile(m_sharedState);
+        m_sharedState = nullptr;
+    }
+    if (m_sharedMap) {
+        CloseHandle(m_sharedMap);
+        m_sharedMap = nullptr;
+    }
+    if (m_configEvent) {
+        CloseHandle(m_configEvent);
+        m_configEvent = nullptr;
+    }
+    if (m_restoreDoneEvent) {
+        CloseHandle(m_restoreDoneEvent);
+        m_restoreDoneEvent = nullptr;
+    }
+}
+
+void FixTBApp::PublishSharedState(bool requestShutdown) {
+    if (!m_sharedState || !m_configEvent) {
+        return;
+    }
+
+    m_sharedState->magic = kSharedMagic;
+    m_sharedState->version = kSharedVersion;
+    m_sharedState->hostPid = GetCurrentProcessId();
+    InterlockedExchange(&m_sharedState->enableLogging, m_settings.enableLogging ? 1 : 0);
+    InterlockedExchange(&m_sharedState->shutdownRequested, requestShutdown ? 1 : 0);
+
+    m_sharedState->defaultStyle = m_settings.normalStyle;
+
+    const auto& monitors = m_monitors.GetMonitors();
+    const uint32_t count = static_cast<uint32_t>(
+        monitors.size() < kMaxMonitors ? monitors.size() : kMaxMonitors);
+    m_sharedState->monitorCount = count;
+
+    for (uint32_t i = 0; i < count; ++i) {
+        MonitorEntry& dst = m_sharedState->monitors[i];
+        const auto& src = monitors[i];
+        dst.taskbarHwnd = reinterpret_cast<uint64_t>(src.taskbarHwnd);
+        dst.monitorHandle = reinterpret_cast<uint64_t>(src.monitor);
+        dst.isPrimary = src.isPrimary ? 1u : 0u;
+        dst.isMaximized = src.isMaximized ? 1u : 0u;
+        dst.widthDip = src.widthDip;
+        dst.heightDip = src.heightDip;
+        dst.style = src.isMaximized ? ResolveMaximizedStyle(m_settings) : m_settings.normalStyle;
+    }
+
+    InterlockedIncrement(&m_sharedState->sequence);
+    SetEvent(m_configEvent);
+}
+
+void FixTBApp::HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& /*monitors*/) {
+    if (m_shuttingDown) {
+        return;
+    }
+    PublishSharedState(false);
+}
+
+void FixTBApp::HandleTaskbarCreated() {
+    m_logger.Log(L"TaskbarCreated received.");
+    m_tray.Create(m_hwnd, L"FixTB");
+    UpdateTrayTooltip();
+    m_monitors.RefreshMonitors();
+
+    if (m_settings.crashGuardTripped) {
+        m_logger.Log(L"Crash guard tripped; ignoring TaskbarCreated.");
+        return;
+    }
+
+    const uint64_t now = CurrentEpochSeconds();
+    if (m_attachedThisRun && m_settings.lastAttachEpochSec > 0 &&
+        (now >= m_settings.lastAttachEpochSec) &&
+        (now - m_settings.lastAttachEpochSec) <= kCrashWindowSeconds) {
+        m_settings.crashCount++;
+        m_logger.Log(L"Explorer restarted within %llu s of attach (crashCount=%u/%u)",
+                     static_cast<unsigned long long>(now - m_settings.lastAttachEpochSec),
+                     m_settings.crashCount,
+                     kMaxConsecutiveCrashes);
+
+        if (m_settings.crashCount >= kMaxConsecutiveCrashes) {
+            m_settings.crashGuardTripped = true;
+            SaveSettings(m_settings);
+            UpdateTrayTooltip();
+            MessageBoxW(
+                m_hwnd,
+                L"Explorer restarted 3 times within 30 seconds of FixTB attaching.\n\n"
+                L"FixTB has stopped injecting to keep your desktop stable.\n"
+                L"To reset after resolving the issue, use \"Reset Crash Guard\" in the tray menu "
+                L"or run FixTB.exe --reset-crash-guard.",
+                L"FixTB - Crash Guard Tripped",
+                MB_ICONWARNING | MB_OK);
+            return;
+        }
+        SaveSettings(m_settings);
+    } else if (m_attachedThisRun) {
+        // Healthy restart outside the crash window
+        m_settings.crashCount = 0;
+        SaveSettings(m_settings);
+    }
+
+    m_lastAttachedPid = 0;
+    TryAttachToExplorer(true);
+}
+
+void FixTBApp::TryAttachToExplorer(bool /*isRestart*/) {
+    if (m_settings.crashGuardTripped) {
+        return;
+    }
+
+    const DWORD explorerPid = ExplorerInjector::FindExplorerPid();
+    if (explorerPid == 0) {
+        m_logger.Log(L"Shell_TrayWnd not found; explorer.exe not ready.");
+        return;
+    }
+    if (explorerPid == m_lastAttachedPid) {
+        return;
+    }
+
+    m_settings.lastAttachEpochSec = CurrentEpochSeconds();
+    SaveSettings(m_settings);
+
+    const std::wstring dllPath = ExplorerInjector::GetTapDllPath();
+    const HRESULT hr = ExplorerInjector::Inject(explorerPid, dllPath, m_logger);
+    if (SUCCEEDED(hr)) {
+        m_lastAttachedPid = explorerPid;
+        m_attachedThisRun = true;
+        PublishSharedState(false);
+    } else {
+        m_logger.Log(L"Injection failed with HRESULT 0x%08X", static_cast<unsigned int>(hr));
+        m_tray.ShowBalloon(L"FixTB", L"Could not attach to Explorer taskbar. Enable logging for details.", NIIF_WARNING);
+    }
+}
+
+void FixTBApp::ResetCrashGuard(bool reattach) {
+    m_settings.crashCount = 0;
+    m_settings.lastAttachEpochSec = 0;
+    m_settings.crashGuardTripped = false;
+    SaveSettings(m_settings);
+    m_logger.Log(L"Crash guard reset by user.");
+    UpdateTrayTooltip();
+
+    if (reattach) {
+        m_lastAttachedPid = 0;
+        TryAttachToExplorer(false);
+    }
+}
+
+void FixTBApp::RequestShutdownAndRestore() {
+    if (m_shuttingDown) {
+        return;
+    }
+    m_shuttingDown = true;
+
+    if (m_restoreDoneEvent) {
+        ResetEvent(m_restoreDoneEvent);
+    }
+
+    PublishSharedState(true);
+
+    if (m_attachedThisRun && m_restoreDoneEvent) {
+        const DWORD waitRes = WaitForSingleObject(m_restoreDoneEvent, 1500);
+        m_logger.Log(L"Restore-done wait result: %lu", waitRes);
+    }
+}
+
+void FixTBApp::UpdateTrayTooltip() {
+    wchar_t tip[128]{};
+    if (m_settings.crashGuardTripped) {
+        wcscpy_s(tip, _countof(tip), L"FixTB - Paused (Crash Guard Active)");
+    } else {
+        const int pct = static_cast<int>((m_settings.normalStyle.a * 100 + 127) / 255);
+        _snwprintf_s(tip, _countof(tip), _TRUNCATE, L"FixTB - %s (%d%%)",
+                     ModeToString(m_settings.normalStyle.mode), pct);
+    }
+    m_tray.UpdateTooltip(tip);
+}
+
+void FixTBApp::HandleMenuCommand(UINT cmd) {
+    bool changed = false;
+
+    switch (cmd) {
+    case kCmdModeNormal:
+        m_settings.normalStyle.mode = TaskbarMode::Normal;
+        changed = true;
+        break;
+    case kCmdModeClear:
+        m_settings.normalStyle.mode = TaskbarMode::Clear;
+        changed = true;
+        break;
+    case kCmdModeAcrylic:
+        m_settings.normalStyle.mode = TaskbarMode::Acrylic;
+        changed = true;
+        break;
+    case kCmdModeSolid:
+        m_settings.normalStyle.mode = TaskbarMode::Solid;
+        changed = true;
+        break;
+
+    case kCmdPickColor:
+        if (TrayIcon::PickColor(m_hwnd, m_settings.normalStyle.r, m_settings.normalStyle.g, m_settings.normalStyle.b)) {
+            if (m_settings.normalStyle.mode == TaskbarMode::Normal || m_settings.normalStyle.mode == TaskbarMode::Clear) {
+                m_settings.normalStyle.mode = TaskbarMode::Solid;
+            }
+            changed = true;
+        }
+        break;
+
+    case kCmdOpacity100: m_settings.normalStyle.a = 255; changed = true; break;
+    case kCmdOpacity85:  m_settings.normalStyle.a = 217; changed = true; break;
+    case kCmdOpacity70:  m_settings.normalStyle.a = 179; changed = true; break;
+    case kCmdOpacity50:  m_settings.normalStyle.a = 128; changed = true; break;
+    case kCmdOpacity30:  m_settings.normalStyle.a = 77;  changed = true; break;
+    case kCmdOpacity15:  m_settings.normalStyle.a = 38;  changed = true; break;
+
+    case kCmdMaxUseSame: m_settings.maximizedMode = MaximizedMode::UseSame; changed = true; break;
+    case kCmdMaxNormal:  m_settings.maximizedMode = MaximizedMode::Normal;  changed = true; break;
+    case kCmdMaxClear:   m_settings.maximizedMode = MaximizedMode::Clear;   changed = true; break;
+    case kCmdMaxAcrylic: m_settings.maximizedMode = MaximizedMode::Acrylic; changed = true; break;
+    case kCmdMaxSolid:   m_settings.maximizedMode = MaximizedMode::Solid;   changed = true; break;
+
+    case kCmdStartWithWindows: {
+        const bool target = !m_settings.startWithWindows;
+        std::wstring err;
+        if (SetStartWithWindows(target, err)) {
+            m_settings.startWithWindows = target;
+            m_logger.Log(L"Start with Windows set to %d", target ? 1 : 0);
+        } else {
+            MessageBoxW(m_hwnd, err.c_str(), L"FixTB", MB_ICONERROR | MB_OK);
+        }
+        break;
+    }
+
+    case kCmdToggleLogging:
+        m_settings.enableLogging = !m_settings.enableLogging;
+        m_logger.SetEnabled(m_settings.enableLogging);
+        m_logger.Log(L"Logging enabled=%d", m_settings.enableLogging ? 1 : 0);
+        changed = true;
+        break;
+
+    case kCmdResetCrashGuard:
+        ResetCrashGuard(true);
+        break;
+
+    case kCmdExit:
+        PostQuitMessage(0);
+        break;
+
+    default:
+        break;
+    }
+
+    if (changed) {
+        SaveSettings(m_settings);
+        UpdateTrayTooltip();
+        PublishSharedState(false);
+    }
+}
+
+LRESULT CALLBACK FixTBApp::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    FixTBApp* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = static_cast<FixTBApp*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<FixTBApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+
+    if (self) {
+        return self->HandleMessage(hwnd, msg, wParam, lParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (m_taskbarCreatedMsg != 0 && msg == m_taskbarCreatedMsg) {
+        HandleTaskbarCreated();
+        return 0;
+    }
+
+    switch (msg) {
+    case kTrayCallbackMsg:
+        if (LOWORD(lParam) == WM_RBUTTONUP || LOWORD(lParam) == WM_CONTEXTMENU) {
+            m_tray.ShowContextMenu(hwnd, m_settings);
+        }
+        return 0;
+
+    case WM_COMMAND:
+        HandleMenuCommand(LOWORD(wParam));
+        return 0;
+
+    case WM_DISPLAYCHANGE:
+        m_logger.Log(L"WM_DISPLAYCHANGE received.");
+        m_monitors.RefreshMonitors();
+        return 0;
+
+    case WM_SETTINGCHANGE:
+        if (lParam != 0) {
+            const wchar_t* param = reinterpret_cast<const wchar_t*>(lParam);
+            if (wcscmp(param, L"ImmersiveColorSet") == 0) {
+                m_logger.Log(L"WM_SETTINGCHANGE (ImmersiveColorSet) received.");
+                PublishSharedState(false);
+            }
+        }
+        return 0;
+
+    case WM_ENDSESSION:
+    case WM_QUERYENDSESSION:
+        if (msg == WM_ENDSESSION && wParam) {
+            RequestShutdownAndRestore();
+        }
+        return TRUE;
+
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+
+    default:
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+} // namespace fixtb

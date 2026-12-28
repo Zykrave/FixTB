@@ -1,0 +1,39 @@
+name: Build FixTB (Windows x64)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-release-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64 Release)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release x64
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build/src/app/Release/FixTB.exe dist/
+          Copy-Item build/src/tap/Release/FixTB.ExplorerTap.dll dist/
+          Copy-Item LICENSE dist/
+          Compress-Archive -Path dist/* -DestinationPath FixTB-win-x64.zip -Force
+          Get-ChildItem dist/ | Format-Table Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FixTB-win-x64
+          path: FixTB-win-x64.zip
+          retention-days: 30

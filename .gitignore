@@ -1,0 +1,26 @@
+# Build outputs
+build/
+out/
+dist/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+
+# IDE / Editor
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+CMakeSettings.json
+CMakeUserPresets.json
+
+# Logs and local state
+*.log
+*.old
+settings.ini

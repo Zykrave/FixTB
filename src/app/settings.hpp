@@ -1,0 +1,42 @@
+#pragma once
+
+#include "ipc_protocol.hpp"
+#include <string>
+
+namespace fixtb {
+
+enum class MaximizedMode : uint32_t {
+    UseSame = 0,
+    Normal  = 1,
+    Clear   = 2,
+    Acrylic = 3,
+    Solid   = 4
+};
+
+struct AppSettings {
+    TaskbarStyle normalStyle{ TaskbarMode::Clear, 0x1C, 0x1C, 0x1C, 0xCC };
+    MaximizedMode maximizedMode = MaximizedMode::Normal;
+    uint8_t maximizedOpacity = 0xE6; // ~90%
+
+    bool startWithWindows = false;
+    bool enableLogging = false;
+
+    // Crash-loop guard state (persisted across FixTB restarts)
+    uint32_t crashCount = 0;
+    uint64_t lastAttachEpochSec = 0;
+    bool crashGuardTripped = false;
+};
+
+std::wstring GetSettingsDirectory();
+std::wstring GetSettingsFilePath();
+
+AppSettings LoadSettings();
+bool SaveSettings(const AppSettings& settings);
+
+bool SetStartWithWindows(bool enabled, std::wstring& errorMsg);
+bool IsStartWithWindowsEnabled();
+
+TaskbarStyle ResolveMaximizedStyle(const AppSettings& settings);
+uint64_t CurrentEpochSeconds();
+
+} // namespace fixtb

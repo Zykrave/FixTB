@@ -1,0 +1,4 @@
+LIBRARY "FixTB.ExplorerTap"
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow   PRIVATE
