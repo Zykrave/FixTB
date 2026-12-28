@@ -23,11 +23,14 @@ public:
     MonitorTracker() = default;
     ~MonitorTracker();
 
-    bool Start(StateChangedCallback onChanged);
+    bool Start(HWND ownerHwnd, StateChangedCallback onChanged);
     void Stop();
 
     void RefreshMonitors();
     void RecalculateMaximizedState(bool forceCallback = false, HWND excludeHwnd = nullptr);
+    void HandleSettleTimer();
+
+    static constexpr UINT_PTR kSettleTimerId = 42;
 
     const std::vector<TaskbarMonitorInfo>& GetMonitors() const { return m_monitors; }
 
@@ -42,10 +45,12 @@ private:
         DWORD eventTime);
 
     void HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG idChild);
+    void ScheduleSettleCheck();
     static bool IsRelevantMaximizedWindow(HWND hwnd);
 
     static MonitorTracker* s_instance;
 
+    HWND m_ownerHwnd = nullptr;
     StateChangedCallback m_callback;
     std::vector<TaskbarMonitorInfo> m_monitors;
     std::vector<HWINEVENTHOOK> m_hooks;

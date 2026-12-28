@@ -52,6 +52,36 @@ BOOL CALLBACK EnumSecondaryTaskbarProc(HWND hwnd, LPARAM lParam) {
     return TRUE;
 }
 
+bool IsIgnoredShellWindow(HWND hwnd) {
+    wchar_t cls[64]{};
+    if (GetClassNameW(hwnd, cls, _countof(cls)) <= 0) {
+        return false;
+    }
+    if (wcscmp(cls, L"Progman") == 0 ||
+        wcscmp(cls, L"WorkerW") == 0 ||
+        wcscmp(cls, L"Shell_TrayWnd") == 0 ||
+        wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+        wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0) {
+        return true;
+    }
+    return false;
+}
+
+bool IsFullscreenOnMonitor(HWND hwnd, HMONITOR mon, const RECT& rc) {
+    if (!mon) {
+        return false;
+    }
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) {
+        return false;
+    }
+    return rc.left <= mi.rcMonitor.left &&
+           rc.top <= mi.rcMonitor.top &&
+           rc.right >= mi.rcMonitor.right &&
+           rc.bottom >= mi.rcMonitor.bottom;
+}
+
 struct EnumMaxContext {
     std::unordered_set<HMONITOR> maximizedMonitors;
     HWND excludeHwnd = nullptr;
@@ -74,7 +104,7 @@ BOOL CALLBACK EnumWindowsForMaxProc(HWND hwnd, LPARAM lParam) {
         return TRUE;
     }
 
-    if (!IsZoomed(hwnd)) {
+    if (IsIgnoredShellWindow(hwnd)) {
         return TRUE;
     }
 
@@ -87,19 +117,12 @@ BOOL CALLBACK EnumWindowsForMaxProc(HWND hwnd, LPARAM lParam) {
         return TRUE;
     }
 
-    // Ignore shell desktop windows if any ever report zoomed
-    wchar_t cls[64]{};
-    if (GetClassNameW(hwnd, cls, _countof(cls)) > 0) {
-        if (wcscmp(cls, L"Progman") == 0 ||
-            wcscmp(cls, L"WorkerW") == 0 ||
-            wcscmp(cls, L"Shell_TrayWnd") == 0 ||
-            wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
-            return TRUE;
-        }
+    const HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (!mon) {
+        return TRUE;
     }
 
-    const HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    if (mon) {
+    if (IsZoomed(hwnd) || IsFullscreenOnMonitor(hwnd, mon, rc)) {
         ctx->maximizedMonitors.insert(mon);
     }
     return TRUE;
@@ -111,8 +134,9 @@ MonitorTracker::~MonitorTracker() {
     Stop();
 }
 
-bool MonitorTracker::Start(StateChangedCallback onChanged) {
+bool MonitorTracker::Start(HWND ownerHwnd, StateChangedCallback onChanged) {
     Stop();
+    m_ownerHwnd = ownerHwnd;
     m_callback = std::move(onChanged);
     s_instance = this;
 
@@ -142,6 +166,9 @@ bool MonitorTracker::Start(StateChangedCallback onChanged) {
 }
 
 void MonitorTracker::Stop() {
+    if (m_ownerHwnd) {
+        KillTimer(m_ownerHwnd, kSettleTimerId);
+    }
     for (HWINEVENTHOOK h : m_hooks) {
         UnhookWinEvent(h);
     }
@@ -149,6 +176,21 @@ void MonitorTracker::Stop() {
     if (s_instance == this) {
         s_instance = nullptr;
     }
+}
+
+void MonitorTracker::ScheduleSettleCheck() {
+    // Single one-shot timer (not a polling loop) so animations that finish
+    // after the initial WinEvent always settle to the exact right state.
+    if (m_ownerHwnd) {
+        SetTimer(m_ownerHwnd, kSettleTimerId, 120, nullptr);
+    }
+}
+
+void MonitorTracker::HandleSettleTimer() {
+    if (m_ownerHwnd) {
+        KillTimer(m_ownerHwnd, kSettleTimerId);
+    }
+    RecalculateMaximizedState(false, nullptr);
 }
 
 void MonitorTracker::RefreshMonitors() {
@@ -218,8 +260,23 @@ void MonitorTracker::HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG 
         return;
     }
 
-    if (event == EVENT_OBJECT_DESTROY) {
+    // Never drop foreground/destroy/minimize/cloak transitions even for tool/shell windows
+    // (e.g., pressing Win+D or switching focus to the desktop/taskbar).
+    if (event == EVENT_OBJECT_DESTROY ||
+        event == EVENT_SYSTEM_MINIMIZESTART ||
+        event == EVENT_OBJECT_HIDE ||
+        event == EVENT_OBJECT_CLOAKED) {
         RecalculateMaximizedState(false, hwnd);
+        ScheduleSettleCheck();
+        return;
+    }
+
+    if (event == EVENT_SYSTEM_FOREGROUND ||
+        event == EVENT_SYSTEM_MINIMIZEEND ||
+        event == EVENT_OBJECT_UNCLOAKED ||
+        event == EVENT_OBJECT_SHOW) {
+        RecalculateMaximizedState(false, nullptr);
+        ScheduleSettleCheck();
         return;
     }
 
@@ -227,23 +284,14 @@ void MonitorTracker::HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG 
         return;
     }
 
-    if (event == EVENT_SYSTEM_MINIMIZESTART ||
-        event == EVENT_OBJECT_HIDE ||
-        event == EVENT_OBJECT_CLOAKED) {
-        // Windows may fire these before updating IsIconic/IsWindowVisible/DWMWA_CLOAKED,
-        // so exclude the transitioning window immediately.
-        RecalculateMaximizedState(false, hwnd);
-        return;
-    }
-
     if (event == EVENT_OBJECT_LOCATIONCHANGE) {
-        // Quick guard: ignore invisible/minimized location updates
         if (!IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
             return;
         }
     }
 
     RecalculateMaximizedState(false, nullptr);
+    ScheduleSettleCheck();
 }
 
 } // namespace fixtb

@@ -74,7 +74,7 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, 
         m_logger.Log(L"Failed to create tray icon");
     }
 
-    m_monitors.Start([this](const std::vector<TaskbarMonitorInfo>& monitors) {
+    m_monitors.Start(m_hwnd, [this](const std::vector<TaskbarMonitorInfo>& monitors) {
         HandleMonitorsChanged(monitors);
     });
 
@@ -634,6 +634,12 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
 
     switch (msg) {
+    case WM_TIMER:
+        if (wParam == MonitorTracker::kSettleTimerId) {
+            m_monitors.HandleSettleTimer();
+        }
+        return 0;
+
     case kDeferredAttachMsg:
         TryAttachToExplorer(false);
         return 0;
