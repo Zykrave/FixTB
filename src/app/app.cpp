@@ -16,6 +16,7 @@ constexpr UINT kDeferredAttachMsg    = WM_APP + 10;
 FixTBApp::FixTBApp() = default;
 
 FixTBApp::~FixTBApp() {
+    m_settingsWindow.CloseWithoutSaving();
     m_notifications.Stop();
     m_volume.SetEnabled(false, nullptr);
     m_monitors.Stop();
@@ -338,11 +339,57 @@ void FixTBApp::ResetCrashGuard(bool reattach) {
     }
 }
 
+void FixTBApp::ApplyLiveSettings(const AppSettings& s) {
+    m_logger.SetEnabled(s.enableLogging);
+    m_volume.SetEnabled(s.volumeControlEnabled, &m_logger);
+    m_notifications.Configure(s.notifyCorner, s.notifyMonitor, &m_logger);
+    UpdateTrayTooltip();
+    PublishSharedState(false);
+}
+
+void FixTBApp::OpenSettingsWindow() {
+    SettingsWindowCallbacks cb{};
+    cb.onPreview = [this](const AppSettings& draft) {
+        // In-memory live preview only — do NOT write settings.ini until OK.
+        m_settings = draft;
+        ApplyLiveSettings(m_settings);
+    };
+    cb.onCommit = [this](const AppSettings& committed) {
+        const bool startupChanged = (committed.startWithWindows != IsStartWithWindowsEnabled());
+        m_settings = committed;
+        if (startupChanged) {
+            std::wstring err;
+            if (!SetStartWithWindows(m_settings.startWithWindows, err)) {
+                m_settings.startWithWindows = IsStartWithWindowsEnabled();
+                MessageBoxW(m_hwnd, err.c_str(), L"FixTB", MB_ICONERROR | MB_OK);
+            }
+        }
+        SaveSettings(m_settings);
+        ApplyLiveSettings(m_settings);
+    };
+    cb.onRevert = [this](const AppSettings& snapshot) {
+        // Discard unconfirmed live preview changes without writing to disk.
+        m_settings = snapshot;
+        ApplyLiveSettings(m_settings);
+    };
+    cb.onResetCrashGuard = [this]() {
+        // Immediate persisted action — not reversed by Cancel.
+        ResetCrashGuard(true);
+    };
+
+    m_settingsWindow.Open(m_hInstance, m_hwnd, m_settings, std::move(cb));
+}
+
 void FixTBApp::RequestShutdownAndRestore() {
     if (m_shuttingDown) {
         return;
     }
     m_shuttingDown = true;
+
+    // Discard any unconfirmed settings window edits on exit.
+    if (m_settingsWindow.IsOpen()) {
+        m_settingsWindow.CloseWithoutSaving();
+    }
 
     if (m_restoreDoneEvent) {
         ResetEvent(m_restoreDoneEvent);
@@ -372,6 +419,10 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
     bool changed = false;
 
     switch (cmd) {
+    case kCmdOpenSettings:
+        OpenSettingsWindow();
+        return;
+
     case kCmdModeNormal:
         m_settings.normalStyle.mode = TaskbarMode::Normal;
         changed = true;
@@ -471,6 +522,9 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         if (SetStartWithWindows(target, err)) {
             m_settings.startWithWindows = target;
             m_logger.Log(L"Start with Windows set to %d", target ? 1 : 0);
+            if (m_settingsWindow.IsOpen()) {
+                m_settingsWindow.SyncFromTray(m_settings);
+            }
         } else {
             MessageBoxW(m_hwnd, err.c_str(), L"FixTB", MB_ICONERROR | MB_OK);
         }
@@ -486,6 +540,9 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
 
     case kCmdResetCrashGuard:
         ResetCrashGuard(true);
+        if (m_settingsWindow.IsOpen()) {
+            m_settingsWindow.SyncCrashGuardReset();
+        }
         break;
 
     case kCmdExit:
@@ -500,6 +557,9 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         SaveSettings(m_settings);
         UpdateTrayTooltip();
         PublishSharedState(false);
+        if (m_settingsWindow.IsOpen()) {
+            m_settingsWindow.SyncFromTray(m_settings);
+        }
     }
 }
 
@@ -533,6 +593,8 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case kTrayCallbackMsg:
         if (LOWORD(lParam) == WM_RBUTTONUP || LOWORD(lParam) == WM_CONTEXTMENU) {
             m_tray.ShowContextMenu(hwnd, m_settings);
+        } else if (LOWORD(lParam) == WM_LBUTTONDBLCLK) {
+            OpenSettingsWindow();
         }
         return 0;
 

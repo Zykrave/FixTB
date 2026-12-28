@@ -10,6 +10,8 @@ inline constexpr UINT kTrayCallbackMsg = WM_APP + 1;
 inline constexpr UINT kTrayIconId      = 1;
 
 enum MenuCommandId : UINT {
+    kCmdOpenSettings = 1000,
+
     kCmdModeNormal = 1001,
     kCmdModeClear,
     kCmdModeAcrylic,

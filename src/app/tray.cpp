@@ -73,6 +73,10 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
         return;
     }
 
+    AppendMenuW(menu, MF_STRING, kCmdOpenSettings, L"Settings");
+    SetMenuDefaultItem(menu, kCmdOpenSettings, FALSE);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
     AppendMenuW(menu, MF_STRING, kCmdModeNormal,  L"Normal");
     AppendMenuW(menu, MF_STRING, kCmdModeClear,   L"Clear");
     AppendMenuW(menu, MF_STRING, kCmdModeAcrylic, L"Acrylic");

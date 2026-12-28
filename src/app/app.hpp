@@ -5,6 +5,7 @@
 #include "monitor.hpp"
 #include "notifications.hpp"
 #include "settings.hpp"
+#include "settings_window.hpp"
 #include "tray.hpp"
 #include "volume.hpp"
 
@@ -35,6 +36,8 @@ private:
 
     void TryAttachToExplorer(bool isRestart);
     void ResetCrashGuard(bool reattach);
+    void OpenSettingsWindow();
+    void ApplyLiveSettings(const AppSettings& s);
     void RequestShutdownAndRestore();
     void UpdateTrayTooltip();
 
@@ -53,6 +56,7 @@ private:
     MonitorTracker m_monitors{};
     TaskbarVolumeControl m_volume{};
     NotificationPlacer m_notifications{};
+    SettingsWindow m_settingsWindow{};
 
     DWORD m_lastAttachedPid = 0;
     bool m_attachedThisRun = false;

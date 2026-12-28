@@ -15,11 +15,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Generate Windows .ico icons from SVG
+      - name: Generate Windows .ico icons and 2x+ settings artwork from SVG
         shell: pwsh
         run: |
           npm install --no-save @resvg/resvg-js
           node scripts/make-icons.mjs build/icons
+          node scripts/make-settings-art.mjs build/icons
 
       - name: Configure CMake (MSVC x64 Release, single EXE)
         run: cmake -B build -A x64 -DFIXTB_EMBED_TAP_DLL=ON
