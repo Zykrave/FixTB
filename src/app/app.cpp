@@ -211,9 +211,15 @@ void FixTBApp::PublishSharedState(bool requestShutdown) {
     SetEvent(m_configEvent);
 }
 
-void FixTBApp::HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& /*monitors*/) {
+void FixTBApp::HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& monitors) {
     if (m_shuttingDown) {
         return;
+    }
+    for (size_t i = 0; i < monitors.size(); ++i) {
+        m_logger.Log(L"Monitor[%zu] primary=%d maximized=%d",
+                     i,
+                     monitors[i].isPrimary ? 1 : 0,
+                     monitors[i].isMaximized ? 1 : 0);
     }
     PublishSharedState(false);
 }

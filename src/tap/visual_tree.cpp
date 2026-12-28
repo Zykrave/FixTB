@@ -20,10 +20,13 @@ using namespace winrt::Windows::UI::Xaml::Media;
 using namespace winrt::Windows::UI::Xaml::Shapes;
 
 template <typename Fn>
-void RunOnUiThread(const DependencyObject& obj, Fn&& fn) {
+void RunOnDispatcher(const CoreDispatcher& dispatcher, Fn&& fn, BoundedLogger& logger) {
     try {
-        const auto dispatcher = obj.Dispatcher();
-        if (!dispatcher || dispatcher.HasThreadAccess()) {
+        if (!dispatcher) {
+            logger.Log(L"RunOnDispatcher skipped: null CoreDispatcher.");
+            return;
+        }
+        if (dispatcher.HasThreadAccess()) {
             fn();
         } else {
             dispatcher.RunAsync(CoreDispatcherPriority::Normal, [f = std::forward<Fn>(fn)]() mutable {
@@ -33,7 +36,10 @@ void RunOnUiThread(const DependencyObject& obj, Fn&& fn) {
                 }
             });
         }
+    } catch (const winrt::hresult_error& ex) {
+        logger.Log(L"RunOnDispatcher failed: 0x%08X", static_cast<unsigned int>(ex.code().value));
     } catch (...) {
+        logger.Log(L"RunOnDispatcher failed with unknown exception.");
     }
 }
 
@@ -206,11 +212,20 @@ void VisualTreeManager::RegisterCandidate(
     entry.handle = handle;
     entry.role = role;
     entry.object = depObj;
+    // Capture CoreDispatcher while on the XAML UI thread so background config/exit
+    // callbacks can marshal back safely without hitting RPC_E_WRONG_THREAD.
+    try {
+        entry.dispatcher = depObj.Dispatcher();
+    } catch (const winrt::hresult_error& ex) {
+        m_logger.Log(L"Failed to capture CoreDispatcher (0x%08X)",
+                     static_cast<unsigned int>(ex.code().value));
+    }
 
-    m_logger.Log(L"Matched taskbar element: name=%s type=%s role=%u",
+    m_logger.Log(L"Matched taskbar element: name=%s type=%s role=%u dispatcher=%s",
                  elementName ? elementName : L"",
                  elementType ? elementType : L"",
-                 static_cast<unsigned int>(role));
+                 static_cast<unsigned int>(role),
+                 entry.dispatcher ? L"ok" : L"null");
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -219,7 +234,7 @@ void VisualTreeManager::RegisterCandidate(
 
     const SharedState stateCopy = stateSnapshot ? *stateSnapshot : SharedState{};
 
-    RunOnUiThread(depObj, [this, handle, stateCopy]() {
+    RunOnDispatcher(entry.dispatcher, [this, handle, stateCopy]() {
         TrackedElement localCopy{};
         TaskbarStyle style = stateCopy.defaultStyle;
         {
@@ -243,7 +258,7 @@ void VisualTreeManager::RegisterCandidate(
             localCopy = it->second;
         }
         ApplyToElement(localCopy, style);
-    });
+    }, m_logger);
 }
 
 void VisualTreeManager::Unregister(InstanceHandle handle) {
@@ -269,6 +284,10 @@ void VisualTreeManager::ApplyToElement(const TrackedElement& entry, const Taskba
 
     try {
         SetBrush(obj, brush, 1.0);
+        if (entry.role == ElementRole::BackgroundFill) {
+            m_logger.Log(L"Applied style mode=%s rgba=(%u,%u,%u,%u)",
+                         ModeToString(style.mode), style.r, style.g, style.b, style.a);
+        }
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_elements.find(entry.handle);
         if (it != m_elements.end()) {
@@ -311,11 +330,7 @@ void VisualTreeManager::ApplyState(const SharedState& stateSnapshot) {
     }
 
     for (const auto& entry : copy) {
-        auto obj = entry.object.get();
-        if (!obj) {
-            continue;
-        }
-        RunOnUiThread(obj, [this, entry, stateSnapshot]() {
+        RunOnDispatcher(entry.dispatcher, [this, entry, stateSnapshot]() {
             auto liveObj = entry.object.get();
             if (!liveObj) {
                 return;
@@ -323,7 +338,7 @@ void VisualTreeManager::ApplyState(const SharedState& stateSnapshot) {
             // SelectStyleForObject reads XamlRoot/Size, so it must run on the UI thread.
             const TaskbarStyle style = SelectStyleForObject(liveObj, stateSnapshot);
             ApplyToElement(entry, style);
-        });
+        }, m_logger);
     }
 }
 
@@ -339,13 +354,9 @@ void VisualTreeManager::RestoreAll() {
 
     m_logger.Log(L"Restoring %zu tracked taskbar element(s).", copy.size());
     for (const auto& entry : copy) {
-        auto obj = entry.object.get();
-        if (!obj) {
-            continue;
-        }
-        RunOnUiThread(obj, [this, entry]() {
+        RunOnDispatcher(entry.dispatcher, [this, entry]() {
             RestoreElement(entry);
-        });
+        }, m_logger);
     }
 }
 

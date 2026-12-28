@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 
@@ -25,6 +26,7 @@ struct TrackedElement {
     InstanceHandle handle = 0;
     ElementRole role = ElementRole::Unknown;
     winrt::weak_ref<winrt::Windows::UI::Xaml::DependencyObject> object{};
+    winrt::Windows::UI::Core::CoreDispatcher dispatcher{ nullptr };
     winrt::Windows::UI::Xaml::Media::Brush originalBrush{ nullptr };
     double originalOpacity = 1.0;
     bool hasOriginalBrush = false;

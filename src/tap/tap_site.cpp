@@ -264,6 +264,10 @@ void TapSite::HandleConfigUpdate() {
         return;
     }
 
+    m_logger.Log(L"Config update: seq=%ld monitors=%u defaultMode=%s",
+                 snapshot.sequence,
+                 snapshot.monitorCount,
+                 ModeToString(snapshot.defaultStyle.mode));
     m_tree.ApplyState(snapshot);
 }
 
