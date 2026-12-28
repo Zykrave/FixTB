@@ -1,8 +1,20 @@
 #include "tap_site.hpp"
 
+#include <intrin.h>
 #include <cstring>
 
 namespace fixtb {
+namespace {
+
+// Read-only load safe for PAGE_READONLY mapped views (unlike InterlockedCompareExchange,
+// which issues a LOCK CMPXCHG write and triggers 0xC0000005 on read-only pages).
+inline LONG AtomicReadLong(const volatile LONG* ptr) {
+    const LONG val = *ptr;
+    _ReadBarrier();
+    return val;
+}
+
+} // namespace
 
 extern std::atomic<LONG> g_objectCount;
 
@@ -153,7 +165,7 @@ bool TapSite::ConnectSharedIpc() {
     m_restoreDoneEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, kRestoreDoneEvent);
 
     if (m_sharedState && m_sharedState->magic == kSharedMagic) {
-        m_logger.SetEnabled(InterlockedCompareExchange(&m_sharedState->enableLogging, 0, 0) != 0);
+        m_logger.SetEnabled(AtomicReadLong(&m_sharedState->enableLogging) != 0);
         if (m_sharedState->hostPid != 0) {
             m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, m_sharedState->hostPid);
             m_logger.Log(L"Opened host process handle for FixTB pid=%lu (%s)",
@@ -228,9 +240,9 @@ void TapSite::ReadStateSnapshot(SharedState& out) const {
 
     // Retry if FixTB.exe updated SharedState concurrently
     for (int attempt = 0; attempt < 4; ++attempt) {
-        const LONG seqBefore = InterlockedCompareExchange(&m_sharedState->sequence, 0, 0);
+        const LONG seqBefore = AtomicReadLong(&m_sharedState->sequence);
         std::memcpy(&out, m_sharedState, sizeof(SharedState));
-        const LONG seqAfter = InterlockedCompareExchange(&m_sharedState->sequence, 0, 0);
+        const LONG seqAfter = AtomicReadLong(&m_sharedState->sequence);
         if (seqBefore == seqAfter) {
             return;
         }
