@@ -3,8 +3,10 @@
 #include "ipc_protocol.hpp"
 #include "logger.hpp"
 #include "monitor.hpp"
+#include "notifications.hpp"
 #include "settings.hpp"
 #include "tray.hpp"
+#include "volume.hpp"
 
 #include <windows.h>
 #include <vector>
@@ -49,6 +51,8 @@ private:
     BoundedLogger m_logger{ L"fixtb.log" };
     TrayIcon m_tray{};
     MonitorTracker m_monitors{};
+    TaskbarVolumeControl m_volume{};
+    NotificationPlacer m_notifications{};
 
     DWORD m_lastAttachedPid = 0;
     bool m_attachedThisRun = false;

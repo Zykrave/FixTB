@@ -1,22 +1,33 @@
 #include "visual_tree.hpp"
 
+#ifdef GetCurrentTime
+#undef GetCurrentTime
+#endif
+
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Input.h>
+#include <winrt/Windows.UI.Xaml.Media.Animation.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cwchar>
 
 namespace fixtb {
 namespace {
 
+using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::UI;
 using namespace winrt::Windows::UI::Core;
 using namespace winrt::Windows::UI::Xaml;
 using namespace winrt::Windows::UI::Xaml::Controls;
+using namespace winrt::Windows::UI::Xaml::Input;
 using namespace winrt::Windows::UI::Xaml::Media;
+using namespace winrt::Windows::UI::Xaml::Media::Animation;
 using namespace winrt::Windows::UI::Xaml::Shapes;
 
 template <typename Fn>
@@ -126,27 +137,85 @@ Brush CreateBrushForStyle(const TaskbarStyle& style, ElementRole role, BoundedLo
     }
 }
 
+ScaleTransform EnsureScaleTransform(const UIElement& elem) {
+    if (auto existing = elem.RenderTransform().try_as<ScaleTransform>()) {
+        return existing;
+    }
+    ScaleTransform st;
+    st.ScaleX(1.0);
+    st.ScaleY(1.0);
+    elem.RenderTransformOrigin(Point{ 0.5f, 0.5f });
+    elem.RenderTransform(st);
+    return st;
+}
+
+void AnimateScale(const UIElement& elem, double targetScale) {
+    try {
+        ScaleTransform st = EnsureScaleTransform(elem);
+
+        CubicEase ease;
+        ease.EasingMode(EasingMode::EaseOut);
+
+        const Duration duration = DurationHelper::FromTimeSpan(std::chrono::milliseconds(120));
+
+        DoubleAnimation animX;
+        animX.To(targetScale);
+        animX.Duration(duration);
+        animX.EasingFunction(ease);
+        Storyboard::SetTarget(animX, st);
+        Storyboard::SetTargetProperty(animX, L"ScaleX");
+
+        DoubleAnimation animY;
+        animY.To(targetScale);
+        animY.Duration(duration);
+        animY.EasingFunction(ease);
+        Storyboard::SetTarget(animY, st);
+        Storyboard::SetTargetProperty(animY, L"ScaleY");
+
+        Storyboard sb;
+        sb.Children().Append(animX);
+        sb.Children().Append(animY);
+        sb.Begin();
+    } catch (...) {
+    }
+}
+
 } // namespace
 
 VisualTreeManager::VisualTreeManager(BoundedLogger& logger)
     : m_logger(logger) {}
 
 ElementRole VisualTreeManager::ClassifyElement(const wchar_t* name, const wchar_t* type) {
-    if (!name || name[0] == L'\0') {
-        return ElementRole::Unknown;
+    if (name && name[0] != L'\0') {
+        if (wcscmp(name, L"BackgroundFill") == 0) {
+            return ElementRole::BackgroundFill;
+        }
+        if (wcscmp(name, L"BackgroundStroke") == 0) {
+            return ElementRole::BackgroundStroke;
+        }
+        if (wcscmp(name, L"StartButton") == 0) {
+            return ElementRole::StartButton;
+        }
+        if (type && (wcsstr(name, L"TaskbarBackground") != nullptr) &&
+            (wcsstr(type, L"Rectangle") != nullptr || wcsstr(type, L"Border") != nullptr || wcsstr(type, L"Grid") != nullptr)) {
+            return ElementRole::BackgroundFill;
+        }
     }
 
-    if (wcscmp(name, L"BackgroundFill") == 0) {
-        return ElementRole::BackgroundFill;
-    }
-    if (wcscmp(name, L"BackgroundStroke") == 0) {
-        return ElementRole::BackgroundStroke;
+    if (type && type[0] != L'\0') {
+        if (wcsstr(type, L"TaskListButton") != nullptr) {
+            return ElementRole::DockButton;
+        }
+        if (wcsstr(type, L"ExperienceToggleButton") != nullptr) {
+            if (name && wcsstr(name, L"Start") != nullptr) {
+                return ElementRole::StartButton;
+            }
+            return ElementRole::DockButton;
+        }
     }
 
-    // Fallback check for taskbar background border/rectangle naming variations
-    if (type && (wcsstr(name, L"TaskbarBackground") != nullptr) &&
-        (wcsstr(type, L"Rectangle") != nullptr || wcsstr(type, L"Border") != nullptr || wcsstr(type, L"Grid") != nullptr)) {
-        return ElementRole::BackgroundFill;
+    if (name && wcsstr(name, L"LaunchListButton") != nullptr) {
+        return ElementRole::DockButton;
     }
 
     return ElementRole::Unknown;
@@ -212,8 +281,6 @@ void VisualTreeManager::RegisterCandidate(
     entry.handle = handle;
     entry.role = role;
     entry.object = depObj;
-    // Capture CoreDispatcher while on the XAML UI thread so background config/exit
-    // callbacks can marshal back safely without hitting RPC_E_WRONG_THREAD.
     try {
         entry.dispatcher = depObj.Dispatcher();
     } catch (const winrt::hresult_error& ex) {
@@ -236,7 +303,6 @@ void VisualTreeManager::RegisterCandidate(
 
     RunOnDispatcher(entry.dispatcher, [this, handle, stateCopy]() {
         TrackedElement localCopy{};
-        TaskbarStyle style = stateCopy.defaultStyle;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             auto it = m_elements.find(handle);
@@ -244,7 +310,8 @@ void VisualTreeManager::RegisterCandidate(
                 return;
             }
             if (auto obj = it->second.object.get()) {
-                if (!it->second.hasOriginalBrush) {
+                if ((it->second.role == ElementRole::BackgroundFill || it->second.role == ElementRole::BackgroundStroke) &&
+                    !it->second.hasOriginalBrush) {
                     Brush orig{ nullptr };
                     double origOpacity = 1.0;
                     if (TryGetBrush(obj, orig, origOpacity)) {
@@ -252,12 +319,24 @@ void VisualTreeManager::RegisterCandidate(
                         it->second.originalOpacity = origOpacity;
                         it->second.hasOriginalBrush = true;
                     }
+                } else if (it->second.role == ElementRole::StartButton || it->second.role == ElementRole::DockButton) {
+                    if (auto ui = obj.try_as<UIElement>(); ui && !it->second.hasOriginalTransform) {
+                        it->second.originalTransform = ui.RenderTransform();
+                        it->second.originalOrigin = ui.RenderTransformOrigin();
+                        it->second.originalOpacity = ui.Opacity();
+                        it->second.hasOriginalTransform = true;
+                    }
+                    if (it->second.role == ElementRole::StartButton && !it->second.hasOriginalForeground) {
+                        if (auto ctrl = obj.try_as<Control>()) {
+                            it->second.originalForeground = ctrl.Foreground();
+                            it->second.hasOriginalForeground = true;
+                        }
+                    }
                 }
-                style = SelectStyleForObject(obj, stateCopy);
             }
             localCopy = it->second;
         }
-        ApplyToElement(localCopy, style);
+        ApplyToElement(localCopy, stateCopy);
     }, m_logger);
 }
 
@@ -266,7 +345,31 @@ void VisualTreeManager::Unregister(InstanceHandle handle) {
     m_elements.erase(handle);
 }
 
-void VisualTreeManager::ApplyToElement(const TrackedElement& entry, const TaskbarStyle& style) {
+void VisualTreeManager::ApplyToElement(const TrackedElement& entry, const SharedState& state) {
+    switch (entry.role) {
+    case ElementRole::BackgroundFill:
+    case ElementRole::BackgroundStroke: {
+        auto obj = entry.object.get();
+        if (!obj) {
+            return;
+        }
+        const TaskbarStyle style = SelectStyleForObject(obj, state);
+        ApplyBackground(entry, style);
+        break;
+    }
+    case ElementRole::StartButton:
+        ApplyStartButton(entry, state);
+        ApplyDockAnimation(entry, state);
+        break;
+    case ElementRole::DockButton:
+        ApplyDockAnimation(entry, state);
+        break;
+    default:
+        break;
+    }
+}
+
+void VisualTreeManager::ApplyBackground(const TrackedElement& entry, const TaskbarStyle& style) {
     auto obj = entry.object.get();
     if (!obj) {
         return;
@@ -294,21 +397,181 @@ void VisualTreeManager::ApplyToElement(const TrackedElement& entry, const Taskba
             it->second.isModified = true;
         }
     } catch (const winrt::hresult_error& ex) {
-        m_logger.Log(L"ApplyToElement failed (0x%08X)", static_cast<unsigned int>(ex.code().value));
+        m_logger.Log(L"ApplyBackground failed (0x%08X)", static_cast<unsigned int>(ex.code().value));
     }
 }
 
-void VisualTreeManager::RestoreElement(const TrackedElement& entry) {
-    if (!entry.hasOriginalBrush) {
-        return;
-    }
+void VisualTreeManager::ApplyStartButton(const TrackedElement& entry, const SharedState& state) {
     auto obj = entry.object.get();
     if (!obj) {
         return;
     }
 
     try {
-        SetBrush(obj, entry.originalBrush, entry.originalOpacity);
+        const double scale = state.startColorizerEnabled
+            ? std::clamp(static_cast<double>(state.startScalePct) / 100.0, 0.7, 1.6)
+            : 1.0;
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            auto it = m_elements.find(entry.handle);
+            if (it != m_elements.end()) {
+                it->second.baseScale = scale;
+            }
+        }
+
+        if (auto ui = obj.try_as<UIElement>()) {
+            if (state.startColorizerEnabled) {
+                const double opacity = static_cast<double>(state.startA) / 255.0;
+                ui.Opacity(opacity);
+                ScaleTransform st = EnsureScaleTransform(ui);
+                st.ScaleX(scale);
+                st.ScaleY(scale);
+            } else if (entry.hasOriginalTransform) {
+                ui.Opacity(entry.originalOpacity);
+                ui.RenderTransform(entry.originalTransform);
+                ui.RenderTransformOrigin(entry.originalOrigin);
+            }
+        }
+
+        if (auto ctrl = obj.try_as<Control>()) {
+            if (state.startColorizerEnabled) {
+                const Color c = ColorHelper::FromArgb(state.startA, state.startR, state.startG, state.startB);
+                ctrl.Foreground(SolidColorBrush(c));
+                ctrl.Background(SolidColorBrush(ColorHelper::FromArgb(
+                    static_cast<uint8_t>(std::min<uint32_t>(state.startA / 4, 96)),
+                    state.startR, state.startG, state.startB)));
+            } else if (entry.hasOriginalForeground) {
+                ctrl.Foreground(entry.originalForeground);
+                ctrl.Background(SolidColorBrush(Colors::Transparent()));
+            }
+        }
+    } catch (const winrt::hresult_error& ex) {
+        m_logger.Log(L"ApplyStartButton failed (0x%08X)", static_cast<unsigned int>(ex.code().value));
+    }
+}
+
+void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const SharedState& state) {
+    auto obj = entry.object.get();
+    if (!obj) {
+        return;
+    }
+
+    auto ui = obj.try_as<UIElement>();
+    if (!ui) {
+        return;
+    }
+
+    const bool wantEnabled = state.dockAnimationEnabled != 0;
+    const double hoverFactor = std::clamp(static_cast<double>(state.dockHoverScalePct) / 100.0, 1.05, 1.6);
+
+    try {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_elements.find(entry.handle);
+        if (it == m_elements.end()) {
+            return;
+        }
+
+        it->second.hoverScale = it->second.baseScale * hoverFactor;
+
+        if (wantEnabled && !it->second.hasPointerHooks) {
+            const InstanceHandle h = entry.handle;
+            it->second.pointerEnteredToken = ui.PointerEntered(
+                PointerEventHandler([this, h](IInspectable const&, PointerRoutedEventArgs const&) {
+                    winrt::weak_ref<DependencyObject> weak{};
+                    double target = 1.25;
+                    {
+                        std::lock_guard<std::mutex> lk(m_mutex);
+                        auto found = m_elements.find(h);
+                        if (found == m_elements.end()) {
+                            return;
+                        }
+                        weak = found->second.object;
+                        target = found->second.hoverScale;
+                    }
+                    if (auto live = weak.get()) {
+                        if (auto elem = live.try_as<UIElement>()) {
+                            AnimateScale(elem, target);
+                        }
+                    }
+                }));
+
+            it->second.pointerExitedToken = ui.PointerExited(
+                PointerEventHandler([this, h](IInspectable const&, PointerRoutedEventArgs const&) {
+                    winrt::weak_ref<DependencyObject> weak{};
+                    double rest = 1.0;
+                    {
+                        std::lock_guard<std::mutex> lk(m_mutex);
+                        auto found = m_elements.find(h);
+                        if (found == m_elements.end()) {
+                            return;
+                        }
+                        weak = found->second.object;
+                        rest = found->second.baseScale;
+                    }
+                    if (auto live = weak.get()) {
+                        if (auto elem = live.try_as<UIElement>()) {
+                            AnimateScale(elem, rest);
+                        }
+                    }
+                }));
+
+            it->second.hasPointerHooks = true;
+            it->second.isModified = true;
+        } else if (!wantEnabled && it->second.hasPointerHooks) {
+            ui.PointerEntered(it->second.pointerEnteredToken);
+            ui.PointerExited(it->second.pointerExitedToken);
+            it->second.pointerEnteredToken = {};
+            it->second.pointerExitedToken = {};
+            it->second.hasPointerHooks = false;
+
+            if (it->second.role == ElementRole::DockButton && it->second.hasOriginalTransform) {
+                ui.RenderTransform(it->second.originalTransform);
+                ui.RenderTransformOrigin(it->second.originalOrigin);
+            }
+        }
+    } catch (const winrt::hresult_error& ex) {
+        m_logger.Log(L"ApplyDockAnimation failed (0x%08X)", static_cast<unsigned int>(ex.code().value));
+    }
+}
+
+void VisualTreeManager::RestoreElement(const TrackedElement& entry) {
+    auto obj = entry.object.get();
+    if (!obj) {
+        return;
+    }
+
+    try {
+        if (entry.role == ElementRole::BackgroundFill || entry.role == ElementRole::BackgroundStroke) {
+            if (!entry.hasOriginalBrush) {
+                return;
+            }
+            SetBrush(obj, entry.originalBrush, entry.originalOpacity);
+        } else if (entry.role == ElementRole::StartButton || entry.role == ElementRole::DockButton) {
+            if (auto ui = obj.try_as<UIElement>()) {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                auto it = m_elements.find(entry.handle);
+                if (it != m_elements.end() && it->second.hasPointerHooks) {
+                    ui.PointerEntered(it->second.pointerEnteredToken);
+                    ui.PointerExited(it->second.pointerExitedToken);
+                    it->second.pointerEnteredToken = {};
+                    it->second.pointerExitedToken = {};
+                    it->second.hasPointerHooks = false;
+                }
+                if (entry.hasOriginalTransform) {
+                    ui.Opacity(entry.originalOpacity);
+                    ui.RenderTransform(entry.originalTransform);
+                    ui.RenderTransformOrigin(entry.originalOrigin);
+                }
+            }
+            if (entry.role == ElementRole::StartButton && entry.hasOriginalForeground) {
+                if (auto ctrl = obj.try_as<Control>()) {
+                    ctrl.Foreground(entry.originalForeground);
+                    ctrl.Background(SolidColorBrush(Colors::Transparent()));
+                }
+            }
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_elements.find(entry.handle);
         if (it != m_elements.end()) {
@@ -331,13 +594,7 @@ void VisualTreeManager::ApplyState(const SharedState& stateSnapshot) {
 
     for (const auto& entry : copy) {
         RunOnDispatcher(entry.dispatcher, [this, entry, stateSnapshot]() {
-            auto liveObj = entry.object.get();
-            if (!liveObj) {
-                return;
-            }
-            // SelectStyleForObject reads XamlRoot/Size, so it must run on the UI thread.
-            const TaskbarStyle style = SelectStyleForObject(liveObj, stateSnapshot);
-            ApplyToElement(entry, style);
+            ApplyToElement(entry, stateSnapshot);
         }, m_logger);
     }
 }

@@ -5,6 +5,8 @@ add_executable(FixTB WIN32
     monitor.cpp
     settings.cpp
     injector.cpp
+    volume.cpp
+    notifications.cpp
 )
 
 target_include_directories(FixTB PRIVATE

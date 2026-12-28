@@ -19,7 +19,9 @@ namespace fixtb {
 enum class ElementRole : uint8_t {
     Unknown = 0,
     BackgroundFill,
-    BackgroundStroke
+    BackgroundStroke,
+    StartButton,
+    DockButton
 };
 
 struct TrackedElement {
@@ -27,9 +29,26 @@ struct TrackedElement {
     ElementRole role = ElementRole::Unknown;
     winrt::weak_ref<winrt::Windows::UI::Xaml::DependencyObject> object{};
     winrt::Windows::UI::Core::CoreDispatcher dispatcher{ nullptr };
+
+    // Background fill/stroke backup
     winrt::Windows::UI::Xaml::Media::Brush originalBrush{ nullptr };
     double originalOpacity = 1.0;
     bool hasOriginalBrush = false;
+
+    // Start button / dock transform backup
+    winrt::Windows::UI::Xaml::Media::Brush originalForeground{ nullptr };
+    winrt::Windows::UI::Xaml::Media::Transform originalTransform{ nullptr };
+    winrt::Windows::Foundation::Point originalOrigin{ 0.0f, 0.0f };
+    bool hasOriginalTransform = false;
+    bool hasOriginalForeground = false;
+
+    // Dock animation hook state
+    winrt::event_token pointerEnteredToken{};
+    winrt::event_token pointerExitedToken{};
+    bool hasPointerHooks = false;
+    double baseScale = 1.0;
+    double hoverScale = 1.25;
+
     bool isModified = false;
 };
 
@@ -56,7 +75,10 @@ private:
         const winrt::Windows::UI::Xaml::DependencyObject& obj,
         const SharedState& state);
 
-    void ApplyToElement(const TrackedElement& entry, const TaskbarStyle& style);
+    void ApplyToElement(const TrackedElement& entry, const SharedState& state);
+    void ApplyBackground(const TrackedElement& entry, const TaskbarStyle& style);
+    void ApplyStartButton(const TrackedElement& entry, const SharedState& state);
+    void ApplyDockAnimation(const TrackedElement& entry, const SharedState& state);
     void RestoreElement(const TrackedElement& entry);
 
     BoundedLogger& m_logger;

@@ -136,6 +136,64 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(maxMenu), L"When Maximized");
     }
 
+    HMENU extrasMenu = CreatePopupMenu();
+    if (extrasMenu) {
+        AppendMenuW(extrasMenu, MF_STRING | (settings.volumeControlEnabled ? MF_CHECKED : MF_UNCHECKED),
+                    kCmdVolumeControlToggle, L"Taskbar Volume Control");
+        AppendMenuW(extrasMenu, MF_STRING | (settings.dockAnimationEnabled ? MF_CHECKED : MF_UNCHECKED),
+                    kCmdDockAnimToggle, L"Dock Hover Animation");
+
+        HMENU startMenu = CreatePopupMenu();
+        if (startMenu) {
+            AppendMenuW(startMenu, MF_STRING | (settings.startColorizerEnabled ? MF_CHECKED : MF_UNCHECKED),
+                        kCmdStartColorToggle, L"Enable Colorizer");
+            AppendMenuW(startMenu, MF_STRING, kCmdStartPickColor, L"Pick Color...");
+            AppendMenuW(startMenu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(startMenu, MF_STRING, kCmdStartScale80,  L"Size 80%");
+            AppendMenuW(startMenu, MF_STRING, kCmdStartScale100, L"Size 100%");
+            AppendMenuW(startMenu, MF_STRING, kCmdStartScale120, L"Size 120%");
+            AppendMenuW(startMenu, MF_STRING, kCmdStartScale140, L"Size 140%");
+
+            UINT checkedScale = kCmdStartScale100;
+            if (settings.startScalePct <= 90) checkedScale = kCmdStartScale80;
+            else if (settings.startScalePct >= 130) checkedScale = kCmdStartScale140;
+            else if (settings.startScalePct >= 110) checkedScale = kCmdStartScale120;
+            CheckMenuRadioItem(startMenu, kCmdStartScale80, kCmdStartScale140, checkedScale, MF_BYCOMMAND);
+
+            AppendMenuW(extrasMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(startMenu), L"Start Button");
+        }
+
+        HMENU notifyMenu = CreatePopupMenu();
+        if (notifyMenu) {
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyDefault,     L"Default");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyTopLeft,     L"Top Left");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyTopRight,    L"Top Right");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyBottomLeft,  L"Bottom Left");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyBottomRight, L"Bottom Right");
+            CheckMenuRadioItem(
+                notifyMenu,
+                kCmdNotifyDefault,
+                kCmdNotifyBottomRight,
+                kCmdNotifyDefault + static_cast<UINT>(settings.notifyCorner),
+                MF_BYCOMMAND);
+
+            AppendMenuW(notifyMenu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonPrimary, L"Primary Monitor");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonCursor,  L"Cursor Monitor");
+            AppendMenuW(notifyMenu, MF_STRING, kCmdNotifyMonSecond,  L"Secondary Monitor");
+            CheckMenuRadioItem(
+                notifyMenu,
+                kCmdNotifyMonPrimary,
+                kCmdNotifyMonSecond,
+                kCmdNotifyMonPrimary + static_cast<UINT>(settings.notifyMonitor),
+                MF_BYCOMMAND);
+
+            AppendMenuW(extrasMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(notifyMenu), L"Notifications");
+        }
+
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(extrasMenu), L"Extras");
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (settings.startWithWindows ? MF_CHECKED : MF_UNCHECKED),
                 kCmdStartWithWindows, L"Start with Windows");

@@ -15,6 +15,8 @@ constexpr wchar_t kWindowClassName[] = L"FixTB_HiddenHostWindow";
 FixTBApp::FixTBApp() = default;
 
 FixTBApp::~FixTBApp() {
+    m_notifications.Stop();
+    m_volume.SetEnabled(false, nullptr);
     m_monitors.Stop();
     m_tray.Destroy();
     DestroySharedIpc();
@@ -70,6 +72,9 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard) 
     m_monitors.Start([this](const std::vector<TaskbarMonitorInfo>& monitors) {
         HandleMonitorsChanged(monitors);
     });
+
+    m_volume.SetEnabled(m_settings.volumeControlEnabled, &m_logger);
+    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger);
 
     PublishSharedState(false);
 
@@ -189,6 +194,16 @@ void FixTBApp::PublishSharedState(bool requestShutdown) {
     InterlockedExchange(&m_sharedState->shutdownRequested, requestShutdown ? 1 : 0);
 
     m_sharedState->defaultStyle = m_settings.normalStyle;
+
+    m_sharedState->startColorizerEnabled = m_settings.startColorizerEnabled ? 1u : 0u;
+    m_sharedState->startR = m_settings.startColorR;
+    m_sharedState->startG = m_settings.startColorG;
+    m_sharedState->startB = m_settings.startColorB;
+    m_sharedState->startA = m_settings.startOpacity;
+    m_sharedState->startScalePct = m_settings.startScalePct;
+
+    m_sharedState->dockAnimationEnabled = m_settings.dockAnimationEnabled ? 1u : 0u;
+    m_sharedState->dockHoverScalePct = m_settings.dockHoverScalePct;
 
     const auto& monitors = m_monitors.GetMonitors();
     const uint32_t count = static_cast<uint32_t>(
@@ -409,6 +424,44 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
     case kCmdMaxOpacity50:  m_settings.maximizedOpacity = 128; changed = true; break;
     case kCmdMaxOpacity30:  m_settings.maximizedOpacity = 77;  changed = true; break;
     case kCmdMaxOpacity15:  m_settings.maximizedOpacity = 38;  changed = true; break;
+
+    case kCmdVolumeControlToggle:
+        m_settings.volumeControlEnabled = !m_settings.volumeControlEnabled;
+        m_volume.SetEnabled(m_settings.volumeControlEnabled, &m_logger);
+        changed = true;
+        break;
+
+    case kCmdStartColorToggle:
+        m_settings.startColorizerEnabled = !m_settings.startColorizerEnabled;
+        changed = true;
+        break;
+
+    case kCmdStartPickColor:
+        if (TrayIcon::PickColor(m_hwnd, m_settings.startColorR, m_settings.startColorG, m_settings.startColorB)) {
+            m_settings.startColorizerEnabled = true;
+            changed = true;
+        }
+        break;
+
+    case kCmdStartScale80:  m_settings.startScalePct = 80;  m_settings.startColorizerEnabled = true; changed = true; break;
+    case kCmdStartScale100: m_settings.startScalePct = 100; changed = true; break;
+    case kCmdStartScale120: m_settings.startScalePct = 120; m_settings.startColorizerEnabled = true; changed = true; break;
+    case kCmdStartScale140: m_settings.startScalePct = 140; m_settings.startColorizerEnabled = true; changed = true; break;
+
+    case kCmdDockAnimToggle:
+        m_settings.dockAnimationEnabled = !m_settings.dockAnimationEnabled;
+        changed = true;
+        break;
+
+    case kCmdNotifyDefault:     m_settings.notifyCorner = NotifyCorner::Default;     m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyTopLeft:     m_settings.notifyCorner = NotifyCorner::TopLeft;     m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyTopRight:    m_settings.notifyCorner = NotifyCorner::TopRight;    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyBottomLeft:  m_settings.notifyCorner = NotifyCorner::BottomLeft;  m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyBottomRight: m_settings.notifyCorner = NotifyCorner::BottomRight; m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+
+    case kCmdNotifyMonPrimary: m_settings.notifyMonitor = NotifyMonitor::Primary;   m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyMonCursor:  m_settings.notifyMonitor = NotifyMonitor::Cursor;    m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
+    case kCmdNotifyMonSecond:  m_settings.notifyMonitor = NotifyMonitor::Secondary; m_notifications.Configure(m_settings.notifyCorner, m_settings.notifyMonitor, &m_logger); changed = true; break;
 
     case kCmdStartWithWindows: {
         const bool target = !m_settings.startWithWindows;
