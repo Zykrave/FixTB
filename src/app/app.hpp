@@ -6,6 +6,7 @@
 #include "settings.hpp"
 #include "settings_window.hpp"
 #include "tray.hpp"
+#include "updater.hpp"
 #include "volume.hpp"
 #include "welcome_window.hpp"
 
@@ -19,7 +20,13 @@ public:
     FixTBApp();
     ~FixTBApp();
 
-    int Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, bool isStartupLaunch);
+    int Run(
+        HINSTANCE hInstance,
+        bool forceLogging,
+        bool resetCrashGuard,
+        bool isStartupLaunch,
+        const std::wstring& updatedFrom,
+        const std::wstring& healthEventName);
 
 private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -39,6 +46,8 @@ private:
     void OpenSettingsWindow();
     void OpenWelcomeWindow();
     void ApplyLiveSettings(const AppSettings& s);
+    void TriggerUpdateCheck(bool manual);
+    void ApplyPendingUpdateIfSafe();
     void RequestShutdownAndRestore();
     void UpdateTrayTooltip();
 
@@ -58,6 +67,7 @@ private:
     TrayIcon m_tray{};
     MonitorTracker m_monitors{};
     TaskbarVolumeControl m_volume{};
+    AutoUpdater m_updater{};
     SettingsWindow m_settingsWindow{};
     WelcomeWindow m_welcomeWindow{};
 

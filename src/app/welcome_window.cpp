@@ -252,8 +252,9 @@ void WelcomeWindow::Render() {
     m_brush->SetColor(kColMuted);
     if (m_fmtBody) {
         const wchar_t* body =
-            L"FixTB stays in the system tray near the clock (it may be tucked under the ^ arrow).\n\n"
-            L"Closing the Settings window does not quit FixTB. To exit, right-click the tray icon and choose Exit.";
+            L"FixTB stays in the system tray near the clock (possibly under the ^ arrow). "
+            L"Closing Settings does not quit FixTB — right-click the tray icon and choose Exit.\n\n"
+            L"Signed automatic updates are enabled by default and can be turned off in Settings.";
         m_rt->DrawText(body, static_cast<UINT32>(wcslen(body)), m_fmtBody, D2D1::RectF(28.0f, 84.0f, sz.width - 28.0f, 182.0f), m_brush);
     }
 

@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "ipc_protocol.hpp"
+#include "updater.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -32,6 +33,21 @@ bool HasFlag(const wchar_t* cmdLine, const wchar_t* flag) {
     return wcsstr(cmdLine, flag) != nullptr;
 }
 
+std::wstring GetArgVal(const wchar_t* cmdLine, const wchar_t* key) {
+    if (!cmdLine || !key) return {};
+    const wchar_t* found = wcsstr(cmdLine, key);
+    if (!found) return {};
+    const wchar_t* start = found + wcslen(key);
+    if (*start == L'"') {
+        ++start;
+        const wchar_t* end = wcschr(start, L'"');
+        return end ? std::wstring(start, end - start) : std::wstring(start);
+    }
+    const wchar_t* end = start;
+    while (*end != L'\0' && *end != L' ') ++end;
+    return std::wstring(start, end - start);
+}
+
 void WaitForExistingExit() {
     HWND existing = FindWindowW(fixtb::kHiddenWindowClass, nullptr);
     if (!existing) {
@@ -60,6 +76,10 @@ int WINAPI wWinMain(
     // Use per-monitor DPI awareness so WH_MOUSE_LL coordinates, WindowFromPoint,
     // GetWindowRect, and SetWindowPos all share physical screen coordinates.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    if (HasFlag(lpCmdLine, L"--apply-update-helper")) {
+        return fixtb::RunUpdateHelperFromCommandLine(lpCmdLine);
+    }
 
     if (HasFlag(lpCmdLine, L"--exit")) {
         WaitForExistingExit();
@@ -103,11 +123,13 @@ int WINAPI wWinMain(
     const HRESULT coHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const bool forceLogging = HasFlag(lpCmdLine, L"--log");
     const bool resetCrashGuard = HasFlag(lpCmdLine, L"--reset-crash-guard");
+    const std::wstring updatedFrom = GetArgVal(lpCmdLine, L"--updated-from=");
+    const std::wstring healthEventName = GetArgVal(lpCmdLine, L"--health-event=");
 
     int exitCode = 0;
     {
         fixtb::FixTBApp app;
-        exitCode = app.Run(hInstance, forceLogging, resetCrashGuard, isStartupLaunch);
+        exitCode = app.Run(hInstance, forceLogging, resetCrashGuard, isStartupLaunch, updatedFrom, healthEventName);
     }
 
     if (SUCCEEDED(coHr)) {

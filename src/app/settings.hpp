@@ -27,8 +27,12 @@ struct AppSettings {
     uint32_t dockHoverScalePct = 125;
 
     bool startWithWindows = false;
+    bool autoUpdateEnabled = true; // On by default
     bool enableLogging = false;
     bool firstRunWelcomeShown = false;
+
+    // Auto-updater rollback guard (never retry a version that failed to start)
+    std::wstring failedUpdateVersion;
 
     // Crash-loop guard state (persisted across FixTB restarts)
     uint32_t crashCount = 0;

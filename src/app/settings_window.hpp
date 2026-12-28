@@ -27,6 +27,9 @@ struct SettingsWindowCallbacks {
     std::function<void(const AppSettings& snapshot)> onRevert;
     // Immediately resets crash guard (persisted to disk; not undone by Cancel).
     std::function<void()> onResetCrashGuard;
+    // Manual "Check for updates" action on About page.
+    std::function<void()> onCheckUpdates;
+    std::function<std::wstring()> getUpdateStatus;
 };
 
 class SettingsWindow {
@@ -41,6 +44,7 @@ public:
     void CloseWithoutSaving();
     void SyncFromTray(const AppSettings& current);
     void SyncCrashGuardReset();
+    void RefreshUpdateStatus(const std::wstring& statusText);
 
 private:
     enum class ControlKind : uint8_t {
@@ -72,6 +76,7 @@ private:
         kCtrlMaxColor,
 
         kCtrlStartWithWindows = 30,
+        kCtrlAutoUpdate,
         kCtrlEnableLogging,
         kCtrlResetCrashGuard,
 
@@ -81,6 +86,7 @@ private:
 
         kCtrlOpenDataFolder = 50,
         kCtrlOpenRepo,
+        kCtrlCheckUpdates,
 
         kCtrlOk = 90,
         kCtrlCancel
@@ -170,6 +176,7 @@ private:
     float m_scrollY = 0.0f;
     float m_contentHeight = 0.0f;
     DropdownState m_dropdown{};
+    std::wstring m_updateStatus = L"";
     bool m_closing = false;
 
     // Direct2D / DirectWrite / WIC resources (created on open, released on close)

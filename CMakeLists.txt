@@ -21,6 +21,8 @@ add_compile_definitions(
     NOMINMAX
     _WIN32_WINNT=0x0A00
     WINVER=0x0A00
+    FIXTB_VERSION="${PROJECT_VERSION}"
+    FIXTB_VERSION_W=L"${PROJECT_VERSION}"
 )
 
 if(MSVC)
@@ -29,3 +31,8 @@ endif()
 
 add_subdirectory(src/app)
 add_subdirectory(src/tap)
+
+option(FIXTB_BUILD_TESTS "Build automated updater tests" OFF)
+if(FIXTB_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
