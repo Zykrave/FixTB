@@ -12,8 +12,8 @@ inline constexpr CLSID kTapClsid = {
 };
 
 inline constexpr wchar_t kSharedMemoryName[] = L"Local\\FixTB_SharedState_v1";
-inline constexpr wchar_t kConfigEventName[]  = L"Local\\FixTB_ConfigChanged_v1";
-inline constexpr wchar_t kRestoreDoneEvent[] = L"Local\\FixTB_RestoreDone_v1";
+inline constexpr wchar_t kConfigEventPrefix[]  = L"Local\\FixTB_ConfigChanged_";
+inline constexpr wchar_t kRestoreDonePrefix[]  = L"Local\\FixTB_RestoreDone_";
 inline constexpr wchar_t kSingleInstanceMutex[] = L"Local\\FixTB_SingleInstance_v1";
 inline constexpr wchar_t kShowSettingsMsgName[] = L"FixTB_ShowSettings_v1";
 inline constexpr wchar_t kRequestExitMsgName[]  = L"FixTB_RequestExit_v1";

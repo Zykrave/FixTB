@@ -161,16 +161,24 @@ bool TapSite::ConnectSharedIpc() {
         m_sharedState = static_cast<SharedState*>(
             MapViewOfFile(m_sharedMap, FILE_MAP_READ, 0, 0, sizeof(SharedState)));
     }
-    m_configEvent = OpenEventW(SYNCHRONIZE, FALSE, kConfigEventName);
-    m_restoreDoneEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, kRestoreDoneEvent);
 
     if (m_sharedState && m_sharedState->magic == kSharedMagic) {
         m_logger.SetEnabled(AtomicReadLong(&m_sharedState->enableLogging) != 0);
         if (m_sharedState->hostPid != 0) {
-            m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, m_sharedState->hostPid);
-            m_logger.Log(L"Opened host process handle for FixTB pid=%lu (%s)",
-                         m_sharedState->hostPid,
-                         m_hostProcess ? L"ok" : L"failed");
+            const DWORD hostPid = m_sharedState->hostPid;
+            wchar_t cfgName[96]{};
+            wchar_t rstName[96]{};
+            _snwprintf_s(cfgName, _countof(cfgName), _TRUNCATE, L"%s%lu", kConfigEventPrefix, hostPid);
+            _snwprintf_s(rstName, _countof(rstName), _TRUNCATE, L"%s%lu", kRestoreDonePrefix, hostPid);
+
+            m_configEvent = OpenEventW(SYNCHRONIZE, FALSE, cfgName);
+            m_restoreDoneEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, rstName);
+            m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostPid);
+            m_logger.Log(L"Opened host IPC for FixTB pid=%lu (proc=%s cfg=%s rst=%s)",
+                         hostPid,
+                         m_hostProcess ? L"ok" : L"failed",
+                         m_configEvent ? L"ok" : L"failed",
+                         m_restoreDoneEvent ? L"ok" : L"failed");
         }
     }
 
@@ -250,6 +258,10 @@ void TapSite::ReadStateSnapshot(SharedState& out) const {
 }
 
 void TapSite::HandleConfigUpdate() {
+    if (m_restored.load(std::memory_order_acquire)) {
+        return;
+    }
+
     SharedState snapshot{};
     ReadStateSnapshot(snapshot);
     if (snapshot.magic != kSharedMagic) {
@@ -275,6 +287,12 @@ void TapSite::HandleHostExitedOrShutdown(bool signalRestoreDone) {
     bool expected = false;
     if (!m_restored.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
         return;
+    }
+
+    // Stop listening on this host's config event immediately (non-blocking).
+    if (m_configWait) {
+        UnregisterWaitEx(m_configWait, nullptr);
+        m_configWait = nullptr;
     }
 
     m_tree.RestoreAll();

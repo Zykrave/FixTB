@@ -146,8 +146,14 @@ bool FixTBApp::CreateMessageWindow(HINSTANCE hInstance) {
 }
 
 bool FixTBApp::CreateSharedIpc() {
-    m_configEvent = CreateEventW(nullptr, FALSE, FALSE, kConfigEventName);
-    m_restoreDoneEvent = CreateEventW(nullptr, FALSE, FALSE, kRestoreDoneEvent);
+    const DWORD pid = GetCurrentProcessId();
+    wchar_t cfgName[96]{};
+    wchar_t rstName[96]{};
+    _snwprintf_s(cfgName, _countof(cfgName), _TRUNCATE, L"%s%lu", kConfigEventPrefix, pid);
+    _snwprintf_s(rstName, _countof(rstName), _TRUNCATE, L"%s%lu", kRestoreDonePrefix, pid);
+
+    m_configEvent = CreateEventW(nullptr, FALSE, FALSE, cfgName);
+    m_restoreDoneEvent = CreateEventW(nullptr, FALSE, FALSE, rstName);
     if (!m_configEvent || !m_restoreDoneEvent) {
         return false;
     }
