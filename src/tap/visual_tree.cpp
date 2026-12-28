@@ -260,7 +260,7 @@ void VisualTreeManager::RegisterCandidate(
         return;
     }
 
-    IInspectable* rawObj = nullptr;
+    ::IInspectable* rawObj = nullptr;
     const HRESULT hr = diagnostics->GetIInspectableFromHandle(handle, &rawObj);
     if (FAILED(hr) || !rawObj) {
         m_logger.Log(L"GetIInspectableFromHandle failed for %s (0x%08X)",
@@ -477,7 +477,7 @@ void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const Sh
         if (wantEnabled && !it->second.hasPointerHooks) {
             const InstanceHandle h = entry.handle;
             it->second.pointerEnteredToken = ui.PointerEntered(
-                PointerEventHandler([this, h](IInspectable const&, PointerRoutedEventArgs const&) {
+                PointerEventHandler([this, h](winrt::Windows::Foundation::IInspectable const&, PointerRoutedEventArgs const&) {
                     winrt::weak_ref<DependencyObject> weak{};
                     double target = 1.25;
                     {
@@ -497,7 +497,7 @@ void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const Sh
                 }));
 
             it->second.pointerExitedToken = ui.PointerExited(
-                PointerEventHandler([this, h](IInspectable const&, PointerRoutedEventArgs const&) {
+                PointerEventHandler([this, h](winrt::Windows::Foundation::IInspectable const&, PointerRoutedEventArgs const&) {
                     winrt::weak_ref<DependencyObject> weak{};
                     double rest = 1.0;
                     {
