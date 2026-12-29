@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cwchar>
+#include <tuple>
 
 namespace fixtb {
 namespace {
@@ -31,26 +32,29 @@ using namespace winrt::Windows::UI::Xaml::Media::Animation;
 using namespace winrt::Windows::UI::Xaml::Shapes;
 
 template <typename Fn>
-void RunOnDispatcher(const CoreDispatcher& dispatcher, Fn&& fn, BoundedLogger& logger) {
+bool RunOnDispatcher(const CoreDispatcher& dispatcher, Fn&& fn, BoundedLogger& logger) {
     try {
         if (!dispatcher) {
             logger.Log(L"RunOnDispatcher skipped: null CoreDispatcher.");
-            return;
+            return false;
         }
         if (dispatcher.HasThreadAccess()) {
             fn();
-        } else {
-            dispatcher.RunAsync(CoreDispatcherPriority::Normal, [f = std::forward<Fn>(fn)]() mutable {
-                try {
-                    f();
-                } catch (...) {
-                }
-            });
+            return true;
         }
+        dispatcher.RunAsync(CoreDispatcherPriority::Normal, [f = std::forward<Fn>(fn)]() mutable {
+            try {
+                f();
+            } catch (...) {
+            }
+        });
+        return true;
     } catch (const winrt::hresult_error& ex) {
         logger.Log(L"RunOnDispatcher failed: 0x%08X", static_cast<unsigned int>(ex.code().value));
+        return false;
     } catch (...) {
         logger.Log(L"RunOnDispatcher failed with unknown exception.");
+        return false;
     }
 }
 
@@ -101,7 +105,94 @@ void SetBrush(const DependencyObject& obj, const Brush& brush, double opacity) {
     }
 }
 
+bool HasSameAbi(const DependencyObject& a, const DependencyObject& b) {
+    return winrt::get_abi(a) == winrt::get_abi(b);
+}
+
+void LogAndClearSubtree(
+    const DependencyObject& root,
+    int depth,
+    int& visitedCount,
+    int& clearedCount,
+    std::vector<std::tuple<DependencyObject, Brush, double>>& saved,
+    BoundedLogger& logger) {
+    if (!root || depth > 16) {
+        return;
+    }
+
+    ++visitedCount;
+
+    try {
+        // Never strip brushes from interactive buttons or text/icon elements.
+        const auto className = winrt::get_class_name(root);
+        if (wcsstr(className.c_str(), L"Button") != nullptr ||
+            wcsstr(className.c_str(), L"TextBlock") != nullptr ||
+            wcsstr(className.c_str(), L"Image") != nullptr ||
+            wcsstr(className.c_str(), L"FontIcon") != nullptr ||
+            wcsstr(className.c_str(), L"PathIcon") != nullptr) {
+            return;
+        }
+
+        std::wstring elemName;
+        if (auto fe = root.try_as<FrameworkElement>()) {
+            elemName = fe.Name().c_str();
+        }
+
+        Brush curBrush{ nullptr };
+        double curOpacity = 1.0;
+        if (TryGetBrush(root, curBrush, curOpacity) && curBrush && curOpacity > 0.001) {
+            bool isOpaqueOrVisible = false;
+            wchar_t brushDesc[128]{};
+            if (auto scb = curBrush.try_as<SolidColorBrush>()) {
+                const auto c = scb.Color();
+                const double effAlpha = (static_cast<double>(c.A) / 255.0) * scb.Opacity() * curOpacity;
+                if (effAlpha > 0.005) {
+                    isOpaqueOrVisible = true;
+                    _snwprintf_s(brushDesc, _countof(brushDesc), _TRUNCATE,
+                                 L"Solid(%u,%u,%u,%u) op=%.2f",
+                                 c.A, c.R, c.G, c.B, scb.Opacity());
+                }
+            } else if (auto ab = curBrush.try_as<AcrylicBrush>()) {
+                const auto c = ab.TintColor();
+                const auto lumRef = ab.TintLuminosityOpacity();
+                const double lum = lumRef ? lumRef.Value() : 0.0;
+                isOpaqueOrVisible = true;
+                _snwprintf_s(brushDesc, _countof(brushDesc), _TRUNCATE,
+                             L"Acrylic tint=(%u,%u,%u,%u) op=%.2f lum=%.2f",
+                             c.A, c.R, c.G, c.B, ab.TintOpacity(), lum);
+            } else {
+                const auto bClass = winrt::get_class_name(curBrush);
+                isOpaqueOrVisible = true;
+                _snwprintf_s(brushDesc, _countof(brushDesc), _TRUNCATE,
+                             L"%s op=%.2f", bClass.c_str(), curBrush.Opacity());
+            }
+
+            if (isOpaqueOrVisible) {
+                logger.Log(L"Subtree[d=%d] name='%s' type=%s brush=%s",
+                           depth, elemName.c_str(), className.c_str(), brushDesc);
+                if (root.try_as<Shape>() || root.try_as<Border>() || root.try_as<Panel>() || root.try_as<Control>()) {
+                    saved.emplace_back(root, curBrush, curOpacity);
+                    SetBrush(root, SolidColorBrush(Colors::Transparent()), 1.0);
+                    ++clearedCount;
+                }
+            }
+        }
+
+        const int children = VisualTreeHelper::GetChildrenCount(root);
+        for (int i = 0; i < children; ++i) {
+            auto child = VisualTreeHelper::GetChild(root, i);
+            LogAndClearSubtree(child, depth + 1, visitedCount, clearedCount, saved, logger);
+        }
+    } catch (const winrt::hresult_error& ex) {
+        logger.Log(L"LogAndClearSubtree error at d=%d (0x%08X)",
+                   depth, static_cast<unsigned int>(ex.code().value));
+    } catch (...) {
+        logger.Log(L"LogAndClearSubtree unknown error at d=%d", depth);
+    }
+}
+
 Brush CreateBrushForStyle(const TaskbarStyle& style, ElementRole role, BoundedLogger& logger) {
+    (void)logger;
     if (role == ElementRole::BackgroundStroke) {
         return SolidColorBrush(Colors::Transparent());
     }
@@ -115,21 +206,10 @@ Brush CreateBrushForStyle(const TaskbarStyle& style, ElementRole role, BoundedLo
         return SolidColorBrush(c);
     }
 
-    case TaskbarMode::Acrylic: {
-        try {
-            AcrylicBrush acrylic;
-            acrylic.BackgroundSource(AcrylicBackgroundSource::HostBackdrop);
-            acrylic.TintColor(ColorHelper::FromArgb(255, style.r, style.g, style.b));
-            acrylic.TintOpacity(static_cast<double>(style.a) / 255.0);
-            acrylic.FallbackColor(ColorHelper::FromArgb(style.a, style.r, style.g, style.b));
-            return acrylic;
-        } catch (const winrt::hresult_error& ex) {
-            logger.Log(L"AcrylicBrush creation failed (0x%08X); falling back to SolidColorBrush",
-                       static_cast<unsigned int>(ex.code().value));
-            const Color c = ColorHelper::FromArgb(style.a, style.r, style.g, style.b);
-            return SolidColorBrush(c);
-        }
-    }
+    case TaskbarMode::Acrylic:
+        // Leave the XAML layer transparent so the DWM blur applied by
+        // SetWindowCompositionAttribute in FixTB.exe shows through cleanly.
+        return SolidColorBrush(Colors::Transparent());
 
     case TaskbarMode::Normal:
     default:
@@ -205,7 +285,13 @@ ElementRole VisualTreeManager::ClassifyElement(const wchar_t* name, const wchar_
         if (wcscmp(name, L"StartButton") == 0) {
             return ElementRole::StartButton;
         }
-        if (type && (wcsstr(name, L"TaskbarBackground") != nullptr) &&
+        if (wcscmp(name, L"TaskbarFrame") == 0 ||
+            wcscmp(name, L"RootGrid") == 0 ||
+            wcscmp(name, L"SystemTrayFrame") == 0 ||
+            wcscmp(name, L"SystemTrayFrameGrid") == 0) {
+            return ElementRole::BackgroundFill;
+        }
+        if (type && (wcsstr(name, L"TaskbarBackground") != nullptr || wcsstr(name, L"BackgroundFill") != nullptr) &&
             (wcsstr(type, L"Rectangle") != nullptr || wcsstr(type, L"Border") != nullptr || wcsstr(type, L"Grid") != nullptr)) {
             return ElementRole::BackgroundFill;
         }
@@ -382,6 +468,7 @@ void VisualTreeManager::ApplyBackground(const TrackedElement& entry, const Taskb
     }
 
     if (style.mode == TaskbarMode::Normal) {
+        RestoreClearedChildren();
         RestoreElement(entry);
         return;
     }
@@ -392,10 +479,43 @@ void VisualTreeManager::ApplyBackground(const TrackedElement& entry, const Taskb
     }
 
     try {
+        if (entry.role == ElementRole::BackgroundFill && style.mode == TaskbarMode::Acrylic) {
+            int visited = 0;
+            int cleared = 0;
+            std::vector<std::tuple<DependencyObject, Brush, double>> saved;
+            LogAndClearSubtree(obj, 0, visited, cleared, saved, m_logger);
+
+            if (!saved.empty()) {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                for (const auto& item : saved) {
+                    const auto& childObj = std::get<0>(item);
+                    bool exists = false;
+                    for (const auto& existing : m_clearedChildren) {
+                        if (auto live = existing.object.get()) {
+                            if (HasSameAbi(live, childObj)) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!exists) {
+                        ClearedChild rec{};
+                        rec.object = childObj;
+                        rec.dispatcher = entry.dispatcher;
+                        rec.originalBrush = std::get<1>(item);
+                        rec.originalOpacity = std::get<2>(item);
+                        m_clearedChildren.push_back(std::move(rec));
+                    }
+                }
+            }
+
+            m_logger.Log(L"Acrylic subtree visited=%d cleared=%d", visited, cleared);
+        }
+
         SetBrush(obj, brush, 1.0);
         if (entry.role == ElementRole::BackgroundFill) {
-            m_logger.Log(L"Applied style mode=%s rgba=(%u,%u,%u,%u)",
-                         ModeToString(style.mode), style.r, style.g, style.b, style.a);
+            m_logger.Log(L"Applied style mode=%s rgba=(%u,%u,%u,%u) blur=%u noColor=%u",
+                         ModeToString(style.mode), style.r, style.g, style.b, style.a, style.blur, style.noColor);
         }
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_elements.find(entry.handle);
@@ -450,6 +570,12 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
         return;
     }
 
+    m_logger.Log(L"DockWave %s handle=%llu nodes=%zu scale=%.2f",
+                 isEntering ? L"enter" : L"exit",
+                 static_cast<unsigned long long>(hoveredHandle),
+                 nodes.size(),
+                 hoverFactor);
+
     if (!isEntering) {
         for (const auto& node : nodes) {
             AnimateWaveTransform(node.ui, node.baseScale, 0.0, 220);
@@ -480,7 +606,7 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
     }
 
     const double maxDelta = std::max(0.05, hoverFactor - 1.0);
-    const double sigma = std::max(28.0, refWidth * 1.45);
+    const double sigma = std::max(20.0, refWidth * 0.75);
 
     for (const auto& node : nodes) {
         double influence = 0.0;
@@ -488,7 +614,7 @@ void VisualTreeManager::UpdateDockWave(InstanceHandle hoveredHandle, bool isEnte
             influence = 1.0;
         } else if (foundHovered) {
             const double dist = std::fabs(node.centerX - hoveredX);
-            if (dist < sigma * 2.6) {
+            if (dist < sigma * 2.2) {
                 influence = std::exp(-(dist * dist) / (2.0 * sigma * sigma));
             }
         }
@@ -544,7 +670,8 @@ void VisualTreeManager::ApplyDockAnimation(const TrackedElement& entry, const Sh
             it->second.pointerExitedToken = {};
             it->second.hasPointerHooks = false;
 
-            if (it->second.role == ElementRole::DockButton && it->second.hasOriginalTransform) {
+            if ((it->second.role == ElementRole::DockButton || it->second.role == ElementRole::StartButton) &&
+                it->second.hasOriginalTransform) {
                 ui.RenderTransform(it->second.originalTransform);
                 ui.RenderTransformOrigin(it->second.originalOrigin);
             }
@@ -618,7 +745,26 @@ void VisualTreeManager::ApplyState(const SharedState& stateSnapshot) {
     }
 }
 
-void VisualTreeManager::RestoreAll() {
+void VisualTreeManager::RestoreClearedChildren() {
+    std::vector<ClearedChild> copy;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        copy.swap(m_clearedChildren);
+    }
+    for (const auto& rec : copy) {
+        RunOnDispatcher(rec.dispatcher, [rec]() {
+            if (auto live = rec.object.get()) {
+                try {
+                    SetBrush(live, rec.originalBrush, rec.originalOpacity);
+                } catch (...) {
+                }
+            }
+        }, m_logger);
+    }
+}
+
+void VisualTreeManager::RestoreAll(std::function<void()> onDone) {
+    RestoreClearedChildren();
     std::vector<TrackedElement> copy;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -631,10 +777,31 @@ void VisualTreeManager::RestoreAll() {
     }
 
     m_logger.Log(L"Restoring %zu modified taskbar element(s).", copy.size());
+    if (copy.empty()) {
+        if (onDone) {
+            onDone();
+        }
+        return;
+    }
+
+    auto remaining = std::make_shared<std::atomic<size_t>>(copy.size());
+    auto finishOne = [remaining, onDone]() mutable {
+        if (remaining->fetch_sub(1, std::memory_order_acq_rel) == 1 && onDone) {
+            onDone();
+        }
+    };
+
     for (const auto& entry : copy) {
-        RunOnDispatcher(entry.dispatcher, [this, entry]() {
-            RestoreElement(entry);
+        const bool dispatched = RunOnDispatcher(entry.dispatcher, [this, entry, finishOne]() mutable {
+            try {
+                RestoreElement(entry);
+            } catch (...) {
+            }
+            finishOne();
         }, m_logger);
+        if (!dispatched) {
+            finishOne();
+        }
     }
 }
 

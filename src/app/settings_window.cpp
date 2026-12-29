@@ -22,8 +22,8 @@ constexpr float kDefaultHeightDip = 590.0f;
 constexpr float kMinWidthDip      = 720.0f;
 constexpr float kMinHeightDip     = 480.0f;
 constexpr float kSidebarWidthDip  = 210.0f;
-constexpr float kHeaderHeightDip  = 82.0f;
-constexpr float kFooterHeightDip  = 68.0f;
+constexpr float kHeaderHeightDip  = 70.0f;
+constexpr float kFooterHeightDip  = 58.0f;
 
 // Dark Cream Theme Palette
 constexpr D2D1_COLOR_F kColBg       = { 0x17 / 255.0f, 0x15 / 255.0f, 0x12 / 255.0f, 1.0f }; // #171512
@@ -527,100 +527,166 @@ void SettingsWindow::RebuildLayout() {
         m_controls.push_back(c);
     }
 
-    float y = 12.0f;
+    float y = 2.0f;
     if (m_page == SettingsPage::Appearance) {
-        // 4 preview cards
-        const float gap = 14.0f;
-        const float cardW = (contentW - gap * 3.0f) / 4.0f;
-        const float cardH = 98.0f;
-        const wchar_t* cardLabels[4] = { L"Normal", L"Clear", L"Acrylic", L"Solid Color" };
-        for (int i = 0; i < 4; ++i) {
+        const float gap = 12.0f;
+        const float cardH = 66.0f;
+
+        // Top section: Desktop (No Maximized Window) — Normal, Acrylic
+        y += 22.0f; // space for section heading
+        const float deskCardW = (contentW - gap) / 2.0f;
+        const TaskbarMode deskModes[2] = { TaskbarMode::Normal, TaskbarMode::Acrylic };
+        const ControlId deskIds[2] = { kCtrlCardNormal, kCtrlCardAcrylic };
+        const wchar_t* deskLabels[2] = { L"Normal", L"Acrylic" };
+        for (int i = 0; i < 2; ++i) {
             ControlRect c{};
-            c.id = static_cast<ControlId>(kCtrlCardNormal + i);
+            c.id = deskIds[i];
             c.kind = ControlKind::ModeCard;
-            const float cx = contentX + i * (cardW + gap);
-            c.rect = D2D1::RectF(cx, y, cx + cardW, y + cardH);
+            const float cx = contentX + i * (deskCardW + gap);
+            c.rect = D2D1::RectF(cx, y, cx + deskCardW, y + cardH);
             c.scrollable = true;
             c.enabled = true;
-            c.accessibleName = std::wstring(cardLabels[i]) + L" taskbar mode";
-            c.accessibleValue = (static_cast<int>(m_draft.normalStyle.mode) == i) ? L"Selected" : L"";
+            c.accessibleName = std::wstring(deskLabels[i]) + L" taskbar mode";
+            c.accessibleValue = (m_draft.normalStyle.mode == deskModes[i]) ? L"Selected" : L"";
             c.role = ROLE_SYSTEM_RADIOBUTTON;
             m_controls.push_back(c);
         }
-        y += cardH + 26.0f;
+        y += cardH + 8.0f;
 
-        const bool normalUsesAlphaColor = ModeUsesOpacityAndColor(m_draft.normalStyle.mode);
+        const bool normalIsAcrylic = (m_draft.normalStyle.mode == TaskbarMode::Acrylic);
+        const bool normalGlass = normalIsAcrylic && (m_draft.normalStyle.noColor != 0);
 
-        // Normal opacity slider
+        // Normal Transparency slider
         {
             ControlRect c{};
             c.id = kCtrlNormalOpacity;
             c.kind = ControlKind::Slider;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 40.0f);
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 28.0f);
             c.scrollable = true;
-            c.enabled = normalUsesAlphaColor;
-            c.accessibleName = L"Opacity";
-            c.accessibleValue = PercentText(m_draft.normalStyle.a);
+            c.enabled = normalIsAcrylic;
+            c.accessibleName = L"Transparency";
+            c.accessibleValue = std::to_wstring(100 - ((static_cast<int>(m_draft.normalStyle.a) * 100 + 127) / 255)) + L"%";
             c.role = ROLE_SYSTEM_SLIDER;
             m_controls.push_back(c);
-            y += 48.0f;
+            y += 30.0f;
         }
-        // Normal color picker
+        // Normal Blur slider
+        {
+            ControlRect c{};
+            c.id = kCtrlNormalBlur;
+            c.kind = ControlKind::Slider;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 28.0f);
+            c.scrollable = true;
+            c.enabled = normalIsAcrylic;
+            c.accessibleName = L"Blur";
+            c.accessibleValue = PercentText(static_cast<uint8_t>(std::round(m_draft.normalStyle.blur * 255.0 / 100.0)));
+            c.role = ROLE_SYSTEM_SLIDER;
+            m_controls.push_back(c);
+            y += 32.0f;
+        }
+        // Normal color picker + No color (Glass) toggle
         {
             ControlRect c{};
             c.id = kCtrlNormalColor;
             c.kind = ControlKind::ColorPicker;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
+            c.rect = D2D1::RectF(contentX, y, contentX + 338.0f, y + 34.0f);
             c.scrollable = true;
-            c.enabled = normalUsesAlphaColor;
+            c.enabled = normalIsAcrylic && !normalGlass;
             c.accessibleName = L"Color";
-            c.accessibleValue = HexColorText(m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b);
+            c.accessibleValue = normalGlass ? L"Glass (No color)" : HexColorText(m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b);
             c.role = ROLE_SYSTEM_PUSHBUTTON;
             m_controls.push_back(c);
-            y += 58.0f;
         }
-
-        // When Maximized dropdown
         {
             ControlRect c{};
-            c.id = kCtrlMaxMode;
-            c.kind = ControlKind::Dropdown;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
+            c.id = kCtrlNormalNoColor;
+            c.kind = ControlKind::Button;
+            c.rect = D2D1::RectF(contentX + 348.0f, y + 2.0f, contentX + 498.0f, y + 32.0f);
             c.scrollable = true;
-            c.enabled = true;
-            c.accessibleName = L"When Maximized";
-            c.accessibleValue = MaximizedModeLabel(m_draft.maximizedMode);
-            c.role = ROLE_SYSTEM_COMBOBOX;
+            c.enabled = normalIsAcrylic;
+            c.accessibleName = L"No color (Glass)";
+            c.accessibleValue = normalGlass ? L"On" : L"Off";
+            c.role = ROLE_SYSTEM_CHECKBUTTON;
             m_controls.push_back(c);
-            y += 48.0f;
+            y += 42.0f;
         }
 
-        const bool maxUsesAlphaColor = MaxModeUsesOpacityAndColor(m_draft.maximizedMode);
+        // Divider + Bottom section: When Maximized — Same as Desktop, Normal, Acrylic
+        y += 10.0f; // divider gap
+        y += 22.0f; // space for section heading
+        const float maxCardW = (contentW - gap * 2.0f) / 3.0f;
+        const MaximizedMode maxModes[3] = { MaximizedMode::UseSame, MaximizedMode::Normal, MaximizedMode::Acrylic };
+        const ControlId maxIds[3] = { kCtrlMaxCardUseSame, kCtrlMaxCardNormal, kCtrlMaxCardAcrylic };
+        const wchar_t* maxLabels[3] = { L"Same as Desktop", L"Normal", L"Acrylic" };
+        for (int i = 0; i < 3; ++i) {
+            ControlRect c{};
+            c.id = maxIds[i];
+            c.kind = ControlKind::ModeCard;
+            const float cx = contentX + i * (maxCardW + gap);
+            c.rect = D2D1::RectF(cx, y, cx + maxCardW, y + cardH);
+            c.scrollable = true;
+            c.enabled = true;
+            c.accessibleName = std::wstring(maxLabels[i]) + L" maximized mode";
+            c.accessibleValue = (m_draft.maximizedMode == maxModes[i]) ? L"Selected" : L"";
+            c.role = ROLE_SYSTEM_RADIOBUTTON;
+            m_controls.push_back(c);
+        }
+        y += cardH + 8.0f;
+
+        const bool maxIsAcrylic = (m_draft.maximizedMode == MaximizedMode::Acrylic);
+        const bool maxGlass = maxIsAcrylic && m_draft.maximizedNoColor;
+        // Maximized Transparency slider
         {
             ControlRect c{};
             c.id = kCtrlMaxOpacity;
             c.kind = ControlKind::Slider;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 40.0f);
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 28.0f);
             c.scrollable = true;
-            c.enabled = maxUsesAlphaColor;
-            c.accessibleName = L"Maximized Opacity";
-            c.accessibleValue = PercentText(m_draft.maximizedOpacity);
+            c.enabled = maxIsAcrylic;
+            c.accessibleName = L"Maximized Transparency";
+            c.accessibleValue = std::to_wstring(100 - ((static_cast<int>(m_draft.maximizedOpacity) * 100 + 127) / 255)) + L"%";
             c.role = ROLE_SYSTEM_SLIDER;
             m_controls.push_back(c);
-            y += 48.0f;
+            y += 30.0f;
+        }
+        // Maximized Blur slider
+        {
+            ControlRect c{};
+            c.id = kCtrlMaxBlur;
+            c.kind = ControlKind::Slider;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 28.0f);
+            c.scrollable = true;
+            c.enabled = maxIsAcrylic;
+            c.accessibleName = L"Maximized Blur";
+            c.accessibleValue = PercentText(static_cast<uint8_t>(std::round(m_draft.maximizedBlur * 255.0 / 100.0)));
+            c.role = ROLE_SYSTEM_SLIDER;
+            m_controls.push_back(c);
+            y += 32.0f;
         }
         {
             ControlRect c{};
             c.id = kCtrlMaxColor;
             c.kind = ControlKind::ColorPicker;
-            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 42.0f);
+            c.rect = D2D1::RectF(contentX, y, contentX + 338.0f, y + 34.0f);
             c.scrollable = true;
-            c.enabled = maxUsesAlphaColor;
+            c.enabled = maxIsAcrylic && !maxGlass;
             c.accessibleName = L"Maximized Color";
-            c.accessibleValue = HexColorText(m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB);
+            c.accessibleValue = maxGlass ? L"Glass (No color)" : HexColorText(m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB);
             c.role = ROLE_SYSTEM_PUSHBUTTON;
             m_controls.push_back(c);
-            y += 54.0f;
+        }
+        {
+            ControlRect c{};
+            c.id = kCtrlMaxNoColor;
+            c.kind = ControlKind::Button;
+            c.rect = D2D1::RectF(contentX + 348.0f, y + 2.0f, contentX + 498.0f, y + 32.0f);
+            c.scrollable = true;
+            c.enabled = maxIsAcrylic;
+            c.accessibleName = L"Maximized No color (Glass)";
+            c.accessibleValue = maxGlass ? L"On" : L"Off";
+            c.role = ROLE_SYSTEM_CHECKBUTTON;
+            m_controls.push_back(c);
+            y += 42.0f;
         }
     } else if (m_page == SettingsPage::Behavior) {
         {
@@ -702,6 +768,74 @@ void SettingsWindow::RebuildLayout() {
             m_controls.push_back(c);
             y += 52.0f;
         }
+        {
+            ControlRect c{};
+            c.id = kCtrlShakeToFindCursor;
+            c.kind = ControlKind::Toggle;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 56.0f);
+            c.scrollable = true;
+            c.enabled = true;
+            c.accessibleName = L"Shake to find cursor (Experimental)";
+            c.accessibleValue = m_draft.shakeToFindCursor ? L"On" : L"Off";
+            c.role = ROLE_SYSTEM_CHECKBUTTON;
+            m_controls.push_back(c);
+            y += 62.0f;
+        }
+        {
+            ControlRect c{};
+            c.id = kCtrlShakeBallSize;
+            c.kind = ControlKind::Slider;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 38.0f);
+            c.scrollable = true;
+            c.enabled = m_draft.shakeToFindCursor;
+            c.accessibleName = L"Glow Ball Size";
+            c.accessibleValue = std::to_wstring(m_draft.shakeBallSizePx) + L" px";
+            c.role = ROLE_SYSTEM_SLIDER;
+            m_controls.push_back(c);
+            y += 44.0f;
+        }
+        {
+            const uint8_t cr = static_cast<uint8_t>((m_draft.shakeBallColor >> 16) & 0xFFu);
+            const uint8_t cg = static_cast<uint8_t>((m_draft.shakeBallColor >> 8) & 0xFFu);
+            const uint8_t cb = static_cast<uint8_t>(m_draft.shakeBallColor & 0xFFu);
+            ControlRect c{};
+            c.id = kCtrlShakeBallColor;
+            c.kind = ControlKind::ColorPicker;
+            c.rect = D2D1::RectF(contentX, y, contentX + 338.0f, y + 38.0f);
+            c.scrollable = true;
+            c.enabled = m_draft.shakeToFindCursor;
+            c.accessibleName = L"Glow Ball Color";
+            c.accessibleValue = HexColorText(cr, cg, cb);
+            c.role = ROLE_SYSTEM_PUSHBUTTON;
+            m_controls.push_back(c);
+            y += 44.0f;
+        }
+        {
+            ControlRect c{};
+            c.id = kCtrlShakeTriggerMs;
+            c.kind = ControlKind::Slider;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 38.0f);
+            c.scrollable = true;
+            c.enabled = m_draft.shakeToFindCursor;
+            c.accessibleName = L"Shake time";
+            c.accessibleValue = std::to_wstring(m_draft.shakeTriggerMs) + L" ms";
+            c.role = ROLE_SYSTEM_SLIDER;
+            m_controls.push_back(c);
+            y += 44.0f;
+        }
+        {
+            ControlRect c{};
+            c.id = kCtrlShakeHoldMs;
+            c.kind = ControlKind::Slider;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 38.0f);
+            c.scrollable = true;
+            c.enabled = m_draft.shakeToFindCursor;
+            c.accessibleName = L"Stay time";
+            c.accessibleValue = std::to_wstring(m_draft.shakeHoldMs) + L" ms";
+            c.role = ROLE_SYSTEM_SLIDER;
+            m_controls.push_back(c);
+            y += 48.0f;
+        }
     } else if (m_page == SettingsPage::About) {
         y += 140.0f;
         {
@@ -726,7 +860,20 @@ void SettingsWindow::RebuildLayout() {
             c.role = ROLE_SYSTEM_LINK;
             m_controls.push_back(c);
         }
-        y += 64.0f;
+        y += 58.0f;
+        {
+            ControlRect c{};
+            c.id = kCtrlCheckForUpdates;
+            c.kind = ControlKind::Toggle;
+            c.rect = D2D1::RectF(contentX, y, contentX + contentW, y + 56.0f);
+            c.scrollable = true;
+            c.enabled = true;
+            c.accessibleName = L"Check for updates weekly";
+            c.accessibleValue = m_draft.checkForUpdates ? L"On" : L"Off";
+            c.role = ROLE_SYSTEM_CHECKBUTTON;
+            m_controls.push_back(c);
+            y += 64.0f;
+        }
     }
 
     m_contentHeight = y + 12.0f;
@@ -734,8 +881,8 @@ void SettingsWindow::RebuildLayout() {
 
     // Persistent footer buttons (always visible)
     const float footerTop = h - kFooterHeightDip;
-    const float btnY = footerTop + 15.0f;
-    const float btnH = 38.0f;
+    const float btnY = footerTop + 12.0f;
+    const float btnH = 34.0f;
     const float cancelW = 104.0f;
     const float okW = 112.0f;
     const float rightEdge = w - 28.0f;
@@ -849,11 +996,11 @@ void SettingsWindow::DrawSidebar(float /*width*/, float height) {
 
     // Header: real FixTB icon + title
     if (m_bmpLogo) {
-        m_rt->DrawBitmap(m_bmpLogo, D2D1::RectF(22.0f, 22.0f, 54.0f, 54.0f), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        m_rt->DrawBitmap(m_bmpLogo, D2D1::RectF(20.0f, 22.0f, 46.0f, 48.0f), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     }
     m_brush->SetColor(kColText);
     if (m_fmtSection) {
-        m_rt->DrawText(L"FixTB", 5, m_fmtSection, D2D1::RectF(64.0f, 24.0f, kSidebarWidthDip - 16.0f, 52.0f), m_brush);
+        m_rt->DrawText(L"FixTB", 5, m_fmtSection, D2D1::RectF(56.0f, 21.0f, kSidebarWidthDip - 16.0f, 49.0f), m_brush);
     }
 
     // Nav items
@@ -970,30 +1117,83 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
     };
 
     if (m_page == SettingsPage::Appearance) {
-        const wchar_t* labels[4] = { L"Normal", L"Clear", L"Acrylic", L"Solid Color" };
-        for (int i = 0; i < 4; ++i) {
-            if (const auto* c = findCtrl(static_cast<ControlId>(kCtrlCardNormal + i))) {
-                DrawPreviewCard(*c, static_cast<TaskbarMode>(i), labels[i], static_cast<int>(m_draft.normalStyle.mode) == i);
-            }
-        }
-        if (const auto* c = findCtrl(kCtrlNormalOpacity)) {
-            DrawSliderRow(*c, L"Opacity", m_draft.normalStyle.a, c->enabled, m_showFocusRect && m_focusId == c->id);
-        }
-        if (const auto* c = findCtrl(kCtrlNormalColor)) {
-            DrawColorRow(*c, L"Color", m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b, c->enabled, m_showFocusRect && m_focusId == c->id);
+        // Top section header
+        m_brush->SetColor(kColText);
+        if (m_fmtBodyBold) {
+            const wchar_t* topHdr = L"Desktop (No Maximized Window)";
+            m_rt->DrawText(topHdr, static_cast<UINT32>(wcslen(topHdr)), m_fmtBodyBold,
+                           D2D1::RectF(contentX, 2.0f, contentX + contentW, 22.0f), m_brush);
         }
 
-        // Section divider
-        if (const auto* c = findCtrl(kCtrlMaxMode)) {
+        if (const auto* c = findCtrl(kCtrlCardNormal)) {
+            DrawPreviewCard(*c, TaskbarMode::Normal, L"Normal",
+                            m_draft.normalStyle.mode == TaskbarMode::Normal,
+                            m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b, m_draft.normalStyle.a,
+                            m_draft.normalStyle.noColor != 0, false);
+        }
+        if (const auto* c = findCtrl(kCtrlCardAcrylic)) {
+            DrawPreviewCard(*c, TaskbarMode::Acrylic, L"Acrylic",
+                            m_draft.normalStyle.mode == TaskbarMode::Acrylic,
+                            m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b, m_draft.normalStyle.a,
+                            m_draft.normalStyle.noColor != 0, false);
+        }
+        if (const auto* c = findCtrl(kCtrlNormalOpacity)) {
+            DrawSliderRow(*c, L"Transparency", static_cast<uint8_t>(255 - m_draft.normalStyle.a), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlNormalBlur)) {
+            const uint8_t blurByte = static_cast<uint8_t>(std::round(m_draft.normalStyle.blur * 255.0 / 100.0));
+            DrawSliderRow(*c, L"Blur", blurByte, c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlNormalColor)) {
+            const bool normalGlass = (m_draft.normalStyle.mode == TaskbarMode::Acrylic && m_draft.normalStyle.noColor != 0);
+            DrawColorRow(*c, L"Color", m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b, normalGlass, c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlNormalNoColor)) {
+            const bool normalGlass = (m_draft.normalStyle.mode == TaskbarMode::Acrylic && m_draft.normalStyle.noColor != 0);
+            DrawButton(*c, L"No color (Glass)", normalGlass, c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+
+        // Section divider + Bottom section header
+        if (const auto* c = findCtrl(kCtrlMaxCardUseSame)) {
             m_brush->SetColor(kColBorder);
-            m_rt->DrawLine(D2D1::Point2F(contentX, c->rect.top - 9.0f), D2D1::Point2F(contentX + contentW, c->rect.top - 9.0f), m_brush, 1.0f);
-            DrawDropdownRow(*c, L"When Maximized", MaximizedModeLabel(m_draft.maximizedMode), c->enabled, m_showFocusRect && m_focusId == c->id);
+            m_rt->DrawLine(D2D1::Point2F(contentX, c->rect.top - 29.0f), D2D1::Point2F(contentX + contentW, c->rect.top - 29.0f), m_brush, 1.0f);
+            m_brush->SetColor(kColText);
+            if (m_fmtBodyBold) {
+                const wchar_t* maxHdr = L"When Maximized";
+                m_rt->DrawText(maxHdr, static_cast<UINT32>(wcslen(maxHdr)), m_fmtBodyBold,
+                               D2D1::RectF(contentX, c->rect.top - 22.0f, contentX + contentW, c->rect.top - 2.0f), m_brush);
+            }
+            DrawPreviewCard(*c, m_draft.normalStyle.mode, L"Same as Desktop",
+                            m_draft.maximizedMode == MaximizedMode::UseSame,
+                            m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b, m_draft.normalStyle.a,
+                            m_draft.normalStyle.noColor != 0, true);
+        }
+        if (const auto* c = findCtrl(kCtrlMaxCardNormal)) {
+            DrawPreviewCard(*c, TaskbarMode::Normal, L"Normal",
+                            m_draft.maximizedMode == MaximizedMode::Normal,
+                            m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB, m_draft.maximizedOpacity,
+                            m_draft.maximizedNoColor, false);
+        }
+        if (const auto* c = findCtrl(kCtrlMaxCardAcrylic)) {
+            DrawPreviewCard(*c, TaskbarMode::Acrylic, L"Acrylic",
+                            m_draft.maximizedMode == MaximizedMode::Acrylic,
+                            m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB, m_draft.maximizedOpacity,
+                            m_draft.maximizedNoColor, false);
         }
         if (const auto* c = findCtrl(kCtrlMaxOpacity)) {
-            DrawSliderRow(*c, L"Maximized Opacity", m_draft.maximizedOpacity, c->enabled, m_showFocusRect && m_focusId == c->id);
+            DrawSliderRow(*c, L"Transparency", static_cast<uint8_t>(255 - m_draft.maximizedOpacity), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlMaxBlur)) {
+            const uint8_t blurByte = static_cast<uint8_t>(std::round(m_draft.maximizedBlur * 255.0 / 100.0));
+            DrawSliderRow(*c, L"Blur", blurByte, c->enabled, m_showFocusRect && m_focusId == c->id);
         }
         if (const auto* c = findCtrl(kCtrlMaxColor)) {
-            DrawColorRow(*c, L"Maximized Color", m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB, c->enabled, m_showFocusRect && m_focusId == c->id);
+            const bool maxGlass = (m_draft.maximizedMode == MaximizedMode::Acrylic && m_draft.maximizedNoColor);
+            DrawColorRow(*c, L"Color", m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB, maxGlass, c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlMaxNoColor)) {
+            const bool maxGlass = (m_draft.maximizedMode == MaximizedMode::Acrylic && m_draft.maximizedNoColor);
+            DrawButton(*c, L"No color (Glass)", maxGlass, c->enabled, m_showFocusRect && m_focusId == c->id);
         }
     } else if (m_page == SettingsPage::Behavior) {
         if (const auto* c = findCtrl(kCtrlStartWithWindows)) {
@@ -1028,6 +1228,27 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         if (const auto* c = findCtrl(kCtrlDockScale)) {
             DrawSliderRow(*c, L"Hover Zoom", DockScaleToByte(m_draft.dockHoverScalePct), c->enabled, m_showFocusRect && m_focusId == c->id);
         }
+        if (const auto* c = findCtrl(kCtrlShakeToFindCursor)) {
+            DrawToggleRow(*c, L"Shake to find cursor (Experimental)", L"Show a soft glow ball when cursor is shaken", m_draft.shakeToFindCursor, true, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlShakeBallSize)) {
+            const float norm = (static_cast<float>(std::clamp<uint32_t>(m_draft.shakeBallSizePx, 48, 200)) - 48.0f) / (200.0f - 48.0f);
+            DrawSliderRow(*c, L"Size", static_cast<uint8_t>(std::round(norm * 255.0f)), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlShakeBallColor)) {
+            const uint8_t cr = static_cast<uint8_t>((m_draft.shakeBallColor >> 16) & 0xFFu);
+            const uint8_t cg = static_cast<uint8_t>((m_draft.shakeBallColor >> 8) & 0xFFu);
+            const uint8_t cb = static_cast<uint8_t>(m_draft.shakeBallColor & 0xFFu);
+            DrawColorRow(*c, L"Color", cr, cg, cb, false, c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlShakeTriggerMs)) {
+            const float norm = (static_cast<float>(std::clamp<uint32_t>(m_draft.shakeTriggerMs, 150, 1000)) - 150.0f) / (1000.0f - 150.0f);
+            DrawSliderRow(*c, L"Shake time", static_cast<uint8_t>(std::round(norm * 255.0f)), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
+        if (const auto* c = findCtrl(kCtrlShakeHoldMs)) {
+            const float norm = (static_cast<float>(std::clamp<uint32_t>(m_draft.shakeHoldMs, 200, 3000)) - 200.0f) / (3000.0f - 200.0f);
+            DrawSliderRow(*c, L"Stay time", static_cast<uint8_t>(std::round(norm * 255.0f)), c->enabled, m_showFocusRect && m_focusId == c->id);
+        }
     } else if (m_page == SettingsPage::About) {
         if (m_bmpLogo) {
             m_rt->DrawBitmap(m_bmpLogo, D2D1::RectF(contentX, 18.0f, contentX + 58.0f, 76.0f), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
@@ -1055,6 +1276,9 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
         if (const auto* c = findCtrl(kCtrlOpenRepo)) {
             DrawButton(*c, L"GitHub Repository", false, true, m_showFocusRect && m_focusId == c->id);
         }
+        if (const auto* c = findCtrl(kCtrlCheckForUpdates)) {
+            DrawToggleRow(*c, L"Check for updates weekly", L"Check GitHub Releases once every 7 days", m_draft.checkForUpdates, true, m_showFocusRect && m_focusId == c->id);
+        }
     }
 
     m_rt->SetTransform(oldTransform);
@@ -1071,24 +1295,26 @@ void SettingsWindow::DrawContent(float contentX, float contentY, float contentW,
     }
 }
 
-void SettingsWindow::DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, const wchar_t* label, bool selected) {
-    const D2D1_RECT_F box = D2D1::RectF(ctrl.rect.left, ctrl.rect.top, ctrl.rect.right, ctrl.rect.bottom - 24.0f);
+void SettingsWindow::DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, const wchar_t* label, bool selected,
+                                     uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool noColor, bool isUseSame) {
+    const D2D1_RECT_F box = D2D1::RectF(ctrl.rect.left, ctrl.rect.top, ctrl.rect.right, ctrl.rect.bottom - 18.0f);
     const bool hover = (m_hoverId == ctrl.id);
     const bool focused = m_showFocusRect && (m_focusId == ctrl.id);
 
     // Card mini-wallpaper backdrop
     m_brush->SetColor(kColCard);
-    m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, 10.0f, 10.0f), m_brush);
+    m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), m_brush);
 
     // Mini gradient-like sky/mountain silhouette inside preview
     D2D1_COLOR_F sky = D2D1::ColorF(0x3B / 255.0f, 0x35 / 255.0f, 0x2E / 255.0f, 1.0f);
-    if (mode == TaskbarMode::Acrylic) sky = D2D1::ColorF(0x43 / 255.0f, 0x4B / 255.0f, 0x5E / 255.0f, 1.0f);
-    if (mode == TaskbarMode::Solid)   sky = D2D1::ColorF(0x2B / 255.0f, 0x3A / 255.0f, 0x67 / 255.0f, 1.0f);
+    if (isUseSame) sky = D2D1::ColorF(0x2F / 255.0f, 0x2C / 255.0f, 0x27 / 255.0f, 1.0f);
+    else if (mode == TaskbarMode::Acrylic) sky = D2D1::ColorF(0x43 / 255.0f, 0x4B / 255.0f, 0x5E / 255.0f, 1.0f);
+    else if (mode == TaskbarMode::Solid)   sky = D2D1::ColorF(0x2B / 255.0f, 0x3A / 255.0f, 0x67 / 255.0f, 1.0f);
     m_brush->SetColor(sky);
-    m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + 2.0f, box.top + 2.0f, box.right - 2.0f, box.bottom - 2.0f), 8.0f, 8.0f), m_brush);
+    m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + 2.0f, box.top + 2.0f, box.right - 2.0f, box.bottom - 2.0f), 6.0f, 6.0f), m_brush);
 
     // Simulated taskbar bar inside card
-    const D2D1_RECT_F bar = D2D1::RectF(box.left + 6.0f, box.bottom - 26.0f, box.right - 6.0f, box.bottom - 6.0f);
+    const D2D1_RECT_F bar = D2D1::RectF(box.left + 5.0f, box.bottom - 17.0f, box.right - 5.0f, box.bottom - 4.0f);
     switch (mode) {
     case TaskbarMode::Normal:
         m_brush->SetColor(D2D1::ColorF(0.14f, 0.14f, 0.15f, 0.92f));
@@ -1097,38 +1323,42 @@ void SettingsWindow::DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, 
         m_brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
         break;
     case TaskbarMode::Acrylic:
-        m_brush->SetColor(D2D1::ColorF(m_draft.normalStyle.r / 255.0f, m_draft.normalStyle.g / 255.0f, m_draft.normalStyle.b / 255.0f, 0.55f));
+        if (noColor) {
+            m_brush->SetColor(D2D1::ColorF(0.10f, 0.10f, 0.10f, 0.40f));
+        } else {
+            m_brush->SetColor(D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, 0.55f));
+        }
         break;
     case TaskbarMode::Solid:
-        m_brush->SetColor(D2D1::ColorF(m_draft.normalStyle.r / 255.0f, m_draft.normalStyle.g / 255.0f, m_draft.normalStyle.b / 255.0f, m_draft.normalStyle.a / 255.0f));
+        m_brush->SetColor(D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f));
         break;
     }
-    m_rt->FillRoundedRectangle(D2D1::RoundedRect(bar, 4.0f, 4.0f), m_brush);
+    m_rt->FillRoundedRectangle(D2D1::RoundedRect(bar, 3.0f, 3.0f), m_brush);
     if (mode == TaskbarMode::Clear) {
         m_brush->SetColor(D2D1::ColorF(0.95f, 0.92f, 0.87f, 0.22f));
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(bar, 4.0f, 4.0f), m_brush, 1.0f);
+        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(bar, 3.0f, 3.0f), m_brush, 1.0f);
     }
 
-    // Mini clock text inside taskbar preview
-    m_brush->SetColor(kColText);
-    if (m_fmtSmall) {
-        m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-        m_rt->DrawText(L"12:34", 5, m_fmtSmall, D2D1::RectF(bar.left + 4.0f, bar.top, bar.right - 6.0f, bar.bottom), m_brush);
+    // Mini badge inside card for Same as Desktop
+    if (isUseSame && m_fmtSmall) {
+        m_brush->SetColor(kColMuted);
+        m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        m_rt->DrawText(L"=", 1, m_fmtSmall, D2D1::RectF(box.left + 2.0f, box.top + 2.0f, box.right - 2.0f, bar.top - 1.0f), m_brush);
         m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 
     // Border & check badge
     m_brush->SetColor(selected ? kColAccent : (hover ? kColMuted : kColBorder));
-    m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 10.0f, 10.0f), m_brush, selected ? 2.2f : 1.0f);
+    m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), m_brush, selected ? 2.0f : 1.0f);
 
     if (selected) {
-        const float bx = box.right - 15.0f;
-        const float by = box.top + 15.0f;
+        const float bx = box.right - 10.0f;
+        const float by = box.top + 10.0f;
         m_brush->SetColor(kColAccent);
-        m_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, by), 9.0f, 9.0f), m_brush);
+        m_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, by), 6.5f, 6.5f), m_brush);
         m_brush->SetColor(kColAccentInk);
-        m_rt->DrawLine(D2D1::Point2F(bx - 3.8f, by + 0.2f), D2D1::Point2F(bx - 1.0f, by + 3.0f), m_brush, 1.9f);
-        m_rt->DrawLine(D2D1::Point2F(bx - 1.0f, by + 3.0f), D2D1::Point2F(bx + 4.2f, by - 3.0f), m_brush, 1.9f);
+        m_rt->DrawLine(D2D1::Point2F(bx - 2.8f, by + 0.1f), D2D1::Point2F(bx - 0.7f, by + 2.2f), m_brush, 1.5f);
+        m_rt->DrawLine(D2D1::Point2F(bx - 0.7f, by + 2.2f), D2D1::Point2F(bx + 3.0f, by - 2.2f), m_brush, 1.5f);
     }
 
     // Label below card
@@ -1136,13 +1366,13 @@ void SettingsWindow::DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, 
     if (m_fmtSmall) {
         m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         m_rt->DrawText(label, static_cast<UINT32>(wcslen(label)), m_fmtSmall,
-                       D2D1::RectF(ctrl.rect.left, box.bottom + 4.0f, ctrl.rect.right, ctrl.rect.bottom), m_brush);
+                       D2D1::RectF(ctrl.rect.left - 3.0f, box.bottom + 2.0f, ctrl.rect.right + 3.0f, ctrl.rect.bottom), m_brush);
         m_fmtSmall->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 
     if (focused) {
         m_brush->SetColor(kColAccent);
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left - 3.0f, box.top - 3.0f, box.right + 3.0f, box.bottom + 3.0f), 12.0f, 12.0f), m_brush, 1.2f);
+        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left - 2.5f, box.top - 2.5f, box.right + 2.5f, box.bottom + 2.5f), 10.0f, 10.0f), m_brush, 1.2f);
     }
 }
 
@@ -1170,7 +1400,34 @@ void SettingsWindow::DrawSliderRow(const ControlRect& ctrl, const wchar_t* label
     m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(trackL, cy - 2.5f, knobX, cy + 2.5f), 2.5f, 2.5f), m_brush);
     m_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knobX, cy), 8.0f, 8.0f), m_brush);
 
-    const std::wstring pct = (ctrl.id == kCtrlDockScale) ? DockScaleText(m_draft.dockHoverScalePct) : PercentText(value);
+    std::wstring pct;
+    if (ctrl.id == kCtrlDockScale) {
+        pct = DockScaleText(m_draft.dockHoverScalePct);
+    } else if (ctrl.id == kCtrlNormalOpacity) {
+        const int displayPct = 100 - ((static_cast<int>(m_draft.normalStyle.a) * 100 + 127) / 255);
+        pct = std::to_wstring(displayPct) + L"%";
+    } else if (ctrl.id == kCtrlMaxOpacity) {
+        const int displayPct = 100 - ((static_cast<int>(m_draft.maximizedOpacity) * 100 + 127) / 255);
+        pct = std::to_wstring(displayPct) + L"%";
+    } else if (ctrl.id == kCtrlNormalBlur) {
+        pct = std::to_wstring(m_draft.normalStyle.blur) + L"%";
+    } else if (ctrl.id == kCtrlMaxBlur) {
+        pct = std::to_wstring(m_draft.maximizedBlur) + L"%";
+    } else if (ctrl.id == kCtrlShakeBallSize) {
+        pct = std::to_wstring(m_draft.shakeBallSizePx) + L" px";
+    } else if (ctrl.id == kCtrlShakeTriggerMs) {
+        pct = std::to_wstring(m_draft.shakeTriggerMs) + L" ms";
+    } else if (ctrl.id == kCtrlShakeHoldMs) {
+        if (m_draft.shakeHoldMs >= 1000) {
+            wchar_t buf[32]{};
+            _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"%.1fs", static_cast<double>(m_draft.shakeHoldMs) / 1000.0);
+            pct = buf;
+        } else {
+            pct = std::to_wstring(m_draft.shakeHoldMs) + L" ms";
+        }
+    } else {
+        pct = PercentText(value);
+    }
     m_brush->SetColor(enabled ? kColText : kColDisabled);
     if (m_fmtBody) {
         m_fmtBody->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1185,9 +1442,9 @@ void SettingsWindow::DrawSliderRow(const ControlRect& ctrl, const wchar_t* label
     }
 }
 
-void SettingsWindow::DrawColorRow(const ControlRect& ctrl, const wchar_t* label, uint8_t r, uint8_t g, uint8_t b, bool enabled, bool focused) {
+void SettingsWindow::DrawColorRow(const ControlRect& ctrl, const wchar_t* label, uint8_t r, uint8_t g, uint8_t b, bool noColor, bool enabled, bool focused) {
     const float labelW = 160.0f;
-    m_brush->SetColor(enabled ? kColText : kColDisabled);
+    m_brush->SetColor((enabled || noColor) ? kColText : kColDisabled);
     if (m_fmtBody) {
         m_rt->DrawText(label, static_cast<UINT32>(wcslen(label)), m_fmtBody,
                        D2D1::RectF(ctrl.rect.left, ctrl.rect.top, ctrl.rect.left + labelW, ctrl.rect.bottom), m_brush);
@@ -1202,12 +1459,16 @@ void SettingsWindow::DrawColorRow(const ControlRect& ctrl, const wchar_t* label,
 
     // Color swatch
     const D2D1_RECT_F sw = D2D1::RectF(btn.left + 10.0f, btn.top + 7.0f, btn.left + 32.0f, btn.bottom - 7.0f);
-    m_brush->SetColor(D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, enabled ? 1.0f : 0.35f));
+    if (noColor) {
+        m_brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f));
+    } else {
+        m_brush->SetColor(D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, enabled ? 1.0f : 0.35f));
+    }
     m_rt->FillRoundedRectangle(D2D1::RoundedRect(sw, 4.0f, 4.0f), m_brush);
     m_brush->SetColor(kColBorder);
     m_rt->DrawRoundedRectangle(D2D1::RoundedRect(sw, 4.0f, 4.0f), m_brush, 1.0f);
 
-    const std::wstring text = HexColorText(r, g, b) + L"  •  Pick";
+    const std::wstring text = noColor ? L"Glass (No color)" : (HexColorText(r, g, b) + L"  •  Pick");
     m_brush->SetColor(enabled ? kColText : kColDisabled);
     if (m_fmtBody) {
         m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), m_fmtBody,
@@ -1429,18 +1690,41 @@ void SettingsWindow::UpdateSliderFromX(ControlId id, float dipX) {
     const float trackL = ctrl->rect.left + 160.0f;
     const float trackR = ctrl->rect.right - 48.0f - 12.0f;
     const float frac = std::clamp((dipX - trackL) / std::max(1.0f, trackR - trackL), 0.0f, 1.0f);
-    const uint8_t val = static_cast<uint8_t>(std::round(frac * 255.0f));
 
     if (id == kCtrlNormalOpacity) {
-        if (m_draft.normalStyle.a == val) return;
-        m_draft.normalStyle.a = val;
+        const int sliderPct = std::clamp(static_cast<int>(std::round(frac * 100.0f)), 0, 100);
+        const uint8_t alpha = static_cast<uint8_t>(((100 - sliderPct) * 255 + 50) / 100);
+        if (m_draft.normalStyle.a == alpha) return;
+        m_draft.normalStyle.a = alpha;
+    } else if (id == kCtrlNormalBlur) {
+        const uint8_t pct = static_cast<uint8_t>(std::round(frac * 100.0f));
+        if (m_draft.normalStyle.blur == pct) return;
+        m_draft.normalStyle.blur = pct;
     } else if (id == kCtrlMaxOpacity) {
-        if (m_draft.maximizedOpacity == val) return;
-        m_draft.maximizedOpacity = val;
+        const int sliderPct = std::clamp(static_cast<int>(std::round(frac * 100.0f)), 0, 100);
+        const uint8_t alpha = static_cast<uint8_t>(((100 - sliderPct) * 255 + 50) / 100);
+        if (m_draft.maximizedOpacity == alpha) return;
+        m_draft.maximizedOpacity = alpha;
+    } else if (id == kCtrlMaxBlur) {
+        const uint8_t pct = static_cast<uint8_t>(std::round(frac * 100.0f));
+        if (m_draft.maximizedBlur == pct) return;
+        m_draft.maximizedBlur = pct;
     } else if (id == kCtrlDockScale) {
         const uint32_t pct = static_cast<uint32_t>(std::round(105.0f + frac * (160.0f - 105.0f)));
         if (m_draft.dockHoverScalePct == pct) return;
         m_draft.dockHoverScalePct = pct;
+    } else if (id == kCtrlShakeBallSize) {
+        const uint32_t px = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(std::round(48.0f + frac * (200.0f - 48.0f))), 48, 200));
+        if (m_draft.shakeBallSizePx == px) return;
+        m_draft.shakeBallSizePx = px;
+    } else if (id == kCtrlShakeTriggerMs) {
+        const uint32_t ms = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(std::round(150.0f + frac * (1000.0f - 150.0f))), 150, 1000));
+        if (m_draft.shakeTriggerMs == ms) return;
+        m_draft.shakeTriggerMs = ms;
+    } else if (id == kCtrlShakeHoldMs) {
+        const uint32_t ms = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(std::round(200.0f + frac * (3000.0f - 200.0f))), 200, 3000));
+        if (m_draft.shakeHoldMs == ms) return;
+        m_draft.shakeHoldMs = ms;
     }
 
     RebuildLayout();
@@ -1466,15 +1750,31 @@ void SettingsWindow::ActivateControl(ControlId id) {
     case kCtrlCardAcrylic: m_draft.normalStyle.mode = TaskbarMode::Acrylic; EmitPreview(); break;
     case kCtrlCardSolid:   m_draft.normalStyle.mode = TaskbarMode::Solid;   EmitPreview(); break;
 
+    case kCtrlMaxCardUseSame: m_draft.maximizedMode = MaximizedMode::UseSame; EmitPreview(); break;
+    case kCtrlMaxCardNormal:  m_draft.maximizedMode = MaximizedMode::Normal;  EmitPreview(); break;
+    case kCtrlMaxCardClear:   m_draft.maximizedMode = MaximizedMode::Clear;   EmitPreview(); break;
+    case kCtrlMaxCardAcrylic: m_draft.maximizedMode = MaximizedMode::Acrylic; EmitPreview(); break;
+    case kCtrlMaxCardSolid:   m_draft.maximizedMode = MaximizedMode::Solid;   EmitPreview(); break;
+
     case kCtrlNormalColor:
         if (TrayIcon::PickColor(m_hwnd, m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b)) {
+            m_draft.normalStyle.noColor = 0;
             EmitPreview();
         }
         break;
+    case kCtrlNormalNoColor:
+        m_draft.normalStyle.noColor = m_draft.normalStyle.noColor ? 0 : 1;
+        EmitPreview();
+        break;
     case kCtrlMaxColor:
         if (TrayIcon::PickColor(m_hwnd, m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB)) {
+            m_draft.maximizedNoColor = false;
             EmitPreview();
         }
+        break;
+    case kCtrlMaxNoColor:
+        m_draft.maximizedNoColor = !m_draft.maximizedNoColor;
+        EmitPreview();
         break;
 
     case kCtrlMaxMode:
@@ -1483,8 +1783,20 @@ void SettingsWindow::ActivateControl(ControlId id) {
 
     case kCtrlStartWithWindows: m_draft.startWithWindows = !m_draft.startWithWindows; break;
     case kCtrlEnableLogging:    m_draft.enableLogging = !m_draft.enableLogging; EmitPreview(); break;
+    case kCtrlCheckForUpdates:  m_draft.checkForUpdates = !m_draft.checkForUpdates; break;
     case kCtrlVolumeControl:    m_draft.volumeControlEnabled = !m_draft.volumeControlEnabled; EmitPreview(); break;
     case kCtrlDockAnimation:    m_draft.dockAnimationEnabled = !m_draft.dockAnimationEnabled; EmitPreview(); break;
+    case kCtrlShakeToFindCursor: m_draft.shakeToFindCursor = !m_draft.shakeToFindCursor; EmitPreview(); break;
+    case kCtrlShakeBallColor: {
+        uint8_t r = static_cast<uint8_t>((m_draft.shakeBallColor >> 16) & 0xFFu);
+        uint8_t g = static_cast<uint8_t>((m_draft.shakeBallColor >> 8) & 0xFFu);
+        uint8_t b = static_cast<uint8_t>(m_draft.shakeBallColor & 0xFFu);
+        if (TrayIcon::PickColor(m_hwnd, r, g, b)) {
+            m_draft.shakeBallColor = (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+            EmitPreview();
+        }
+        break;
+    }
 
     case kCtrlResetCrashGuard:
         if (MessageBoxW(
@@ -1799,16 +2111,34 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         if (wParam == VK_LEFT || wParam == VK_RIGHT) {
             if (m_focusId == kCtrlNormalOpacity) {
-                const int step = (wParam == VK_RIGHT) ? 13 : -13;
-                m_draft.normalStyle.a = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.normalStyle.a) + step, 0, 255));
+                const int curPct = 100 - ((static_cast<int>(m_draft.normalStyle.a) * 100 + 127) / 255);
+                const int nextPct = std::clamp(curPct + ((wParam == VK_RIGHT) ? 5 : -5), 0, 100);
+                m_draft.normalStyle.a = static_cast<uint8_t>(((100 - nextPct) * 255 + 50) / 100);
+                RebuildLayout();
+                EmitPreview();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (m_focusId == kCtrlNormalBlur) {
+                const int step = (wParam == VK_RIGHT) ? 5 : -5;
+                m_draft.normalStyle.blur = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.normalStyle.blur) + step, 0, 100));
                 RebuildLayout();
                 EmitPreview();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
             if (m_focusId == kCtrlMaxOpacity) {
-                const int step = (wParam == VK_RIGHT) ? 13 : -13;
-                m_draft.maximizedOpacity = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.maximizedOpacity) + step, 0, 255));
+                const int curPct = 100 - ((static_cast<int>(m_draft.maximizedOpacity) * 100 + 127) / 255);
+                const int nextPct = std::clamp(curPct + ((wParam == VK_RIGHT) ? 5 : -5), 0, 100);
+                m_draft.maximizedOpacity = static_cast<uint8_t>(((100 - nextPct) * 255 + 50) / 100);
+                RebuildLayout();
+                EmitPreview();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (m_focusId == kCtrlMaxBlur) {
+                const int step = (wParam == VK_RIGHT) ? 5 : -5;
+                m_draft.maximizedBlur = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.maximizedBlur) + step, 0, 100));
                 RebuildLayout();
                 EmitPreview();
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -1817,6 +2147,30 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             if (m_focusId == kCtrlDockScale) {
                 const int step = (wParam == VK_RIGHT) ? 5 : -5;
                 m_draft.dockHoverScalePct = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.dockHoverScalePct) + step, 105, 160));
+                RebuildLayout();
+                EmitPreview();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (m_focusId == kCtrlShakeBallSize) {
+                const int step = (wParam == VK_RIGHT) ? 8 : -8;
+                m_draft.shakeBallSizePx = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeBallSizePx) + step, 48, 200));
+                RebuildLayout();
+                EmitPreview();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (m_focusId == kCtrlShakeTriggerMs) {
+                const int step = (wParam == VK_RIGHT) ? 50 : -50;
+                m_draft.shakeTriggerMs = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeTriggerMs) + step, 150, 1000));
+                RebuildLayout();
+                EmitPreview();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (m_focusId == kCtrlShakeHoldMs) {
+                const int step = (wParam == VK_RIGHT) ? 100 : -100;
+                m_draft.shakeHoldMs = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeHoldMs) + step, 200, 3000));
                 RebuildLayout();
                 EmitPreview();
                 InvalidateRect(hwnd, nullptr, FALSE);

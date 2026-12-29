@@ -83,6 +83,8 @@ AppSettings LoadSettings() {
     s.normalStyle.g = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"ColorG", s.normalStyle.g), 0, 255));
     s.normalStyle.b = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"ColorB", s.normalStyle.b), 0, 255));
     s.normalStyle.a = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"Opacity", s.normalStyle.a), 0, 255));
+    s.normalStyle.noColor = ReadInt(path.c_str(), kSectionApp, L"NoColor", 0) != 0 ? 1 : 0;
+    s.normalStyle.blur = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"Blur", s.normalStyle.blur), 0, 100));
 
     const UINT maxMode = ReadInt(path.c_str(), kSectionApp, L"MaximizedMode", static_cast<INT>(s.maximizedMode));
     if (maxMode <= static_cast<UINT>(MaximizedMode::Solid)) {
@@ -92,13 +94,22 @@ AppSettings LoadSettings() {
     s.maximizedColorG = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedColorG", s.normalStyle.g), 0, 255));
     s.maximizedColorB = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedColorB", s.normalStyle.b), 0, 255));
     s.maximizedOpacity = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedOpacity", s.maximizedOpacity), 0, 255));
+    s.maximizedNoColor = ReadInt(path.c_str(), kSectionApp, L"MaximizedNoColor", 0) != 0;
+    s.maximizedBlur = static_cast<uint8_t>(std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"MaximizedBlur", s.maximizedBlur), 0, 100));
 
     s.volumeControlEnabled = ReadInt(path.c_str(), kSectionApp, L"VolumeControlEnabled", 0) != 0;
 
     s.dockAnimationEnabled = ReadInt(path.c_str(), kSectionApp, L"DockAnimationEnabled", 0) != 0;
     s.dockHoverScalePct = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct), 105, 160);
+    s.shakeToFindCursor = ReadInt(path.c_str(), kSectionApp, L"ShakeToFindCursor", 0) != 0;
+    s.shakeBallSizePx = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"ShakeBallSizePx", s.shakeBallSizePx), 48, 200);
+    s.shakeBallColor = static_cast<uint32_t>(ReadInt(path.c_str(), kSectionApp, L"ShakeBallColor", static_cast<INT>(s.shakeBallColor))) & 0x00FFFFFFu;
+    s.shakeTriggerMs = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"ShakeTriggerMs", s.shakeTriggerMs), 150, 1000);
+    s.shakeHoldMs = std::clamp<UINT>(ReadInt(path.c_str(), kSectionApp, L"ShakeHoldMs", s.shakeHoldMs), 200, 3000);
 
     s.enableLogging = ReadInt(path.c_str(), kSectionApp, L"EnableLogging", 0) != 0;
+    s.checkForUpdates = ReadInt(path.c_str(), kSectionApp, L"CheckForUpdates", 1) != 0;
+    s.lastUpdateCheckUnix = ReadU64(path.c_str(), kSectionApp, L"LastUpdateCheckUnix", 0);
     s.firstRunWelcomeShown = ReadInt(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", 0) != 0;
     EnsureStartupEntryHasFlag();
     s.startWithWindows = IsStartWithWindowsEnabled();
@@ -118,15 +129,26 @@ bool SaveSettings(const AppSettings& s) {
     ok &= WriteU32(path.c_str(), kSectionApp, L"ColorG", s.normalStyle.g);
     ok &= WriteU32(path.c_str(), kSectionApp, L"ColorB", s.normalStyle.b);
     ok &= WriteU32(path.c_str(), kSectionApp, L"Opacity", s.normalStyle.a);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"NoColor", s.normalStyle.noColor ? 1u : 0u);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"Blur", s.normalStyle.blur);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedMode", static_cast<uint32_t>(s.maximizedMode));
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorR", s.maximizedColorR);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorG", s.maximizedColorG);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedColorB", s.maximizedColorB);
     ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedOpacity", s.maximizedOpacity);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedNoColor", s.maximizedNoColor ? 1u : 0u);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"MaximizedBlur", s.maximizedBlur);
     ok &= WriteU32(path.c_str(), kSectionApp, L"VolumeControlEnabled", s.volumeControlEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockAnimationEnabled", s.dockAnimationEnabled ? 1u : 0u);
     ok &= WriteU32(path.c_str(), kSectionApp, L"DockHoverScalePct", s.dockHoverScalePct);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"ShakeToFindCursor", s.shakeToFindCursor ? 1u : 0u);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"ShakeBallSizePx", s.shakeBallSizePx);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"ShakeBallColor", s.shakeBallColor & 0x00FFFFFFu);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"ShakeTriggerMs", s.shakeTriggerMs);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"ShakeHoldMs", s.shakeHoldMs);
     ok &= WriteU32(path.c_str(), kSectionApp, L"EnableLogging", s.enableLogging ? 1u : 0u);
+    ok &= WriteU32(path.c_str(), kSectionApp, L"CheckForUpdates", s.checkForUpdates ? 1u : 0u);
+    ok &= WriteU64(path.c_str(), kSectionApp, L"LastUpdateCheckUnix", s.lastUpdateCheckUnix);
     ok &= WriteU32(path.c_str(), kSectionApp, L"FirstRunWelcomeShown", s.firstRunWelcomeShown ? 1u : 0u);
 
     ok &= WriteU32(path.c_str(), kSectionGuard, L"CrashCount", s.crashCount);
@@ -202,13 +224,13 @@ TaskbarStyle ResolveMaximizedStyle(const AppSettings& s) {
     case MaximizedMode::UseSame:
         return s.normalStyle;
     case MaximizedMode::Normal:
-        return TaskbarStyle{ TaskbarMode::Normal, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, 0xFF };
+        return TaskbarStyle{ TaskbarMode::Normal, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, 0xFF, 0, 0 };
     case MaximizedMode::Clear:
-        return TaskbarStyle{ TaskbarMode::Clear, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, 0x00 };
+        return TaskbarStyle{ TaskbarMode::Clear, s.normalStyle.r, s.normalStyle.g, s.normalStyle.b, 0x00, 0, 0 };
     case MaximizedMode::Acrylic:
-        return TaskbarStyle{ TaskbarMode::Acrylic, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity };
+        return TaskbarStyle{ TaskbarMode::Acrylic, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity, s.maximizedNoColor ? static_cast<uint8_t>(1) : static_cast<uint8_t>(0), s.maximizedBlur };
     case MaximizedMode::Solid:
-        return TaskbarStyle{ TaskbarMode::Solid, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity };
+        return TaskbarStyle{ TaskbarMode::Solid, s.maximizedColorR, s.maximizedColorG, s.maximizedColorB, s.maximizedOpacity, 0, 0 };
     default:
         return s.normalStyle;
     }

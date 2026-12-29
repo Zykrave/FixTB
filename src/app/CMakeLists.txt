@@ -10,6 +10,9 @@ set(APP_SOURCES
     welcome_window.cpp
     injector.cpp
     volume.cpp
+    blur_backdrop.cpp
+    cursor_shake.cpp
+    updater.cpp
 )
 
 if(FIXTB_EMBED_TAP_DLL)
@@ -54,6 +57,8 @@ target_link_libraries(FixTB PRIVATE
     shell32
     comdlg32
     dwmapi
+    gdi32
+    msimg32
     advapi32
     ole32
     d2d1
@@ -61,6 +66,7 @@ target_link_libraries(FixTB PRIVATE
     windowscodecs
     oleaut32
     oleacc
+    winhttp
 )
 
 set_target_properties(FixTB PROPERTIES

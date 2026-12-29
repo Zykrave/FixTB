@@ -295,11 +295,29 @@ void TapSite::HandleHostExitedOrShutdown(bool signalRestoreDone) {
         m_configWait = nullptr;
     }
 
-    m_tree.RestoreAll();
+    if (signalRestoreDone && m_restoreDoneEvent) {
+        HANDLE restoreEvent = nullptr;
+        if (!DuplicateHandle(
+                GetCurrentProcess(), m_restoreDoneEvent,
+                GetCurrentProcess(), &restoreEvent,
+                0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            restoreEvent = nullptr;
+        }
+        if (restoreEvent) {
+            try {
+                m_tree.RestoreAll([restoreEvent]() {
+                    SetEvent(restoreEvent);
+                    CloseHandle(restoreEvent);
+                });
+            } catch (...) {
+                SetEvent(restoreEvent);
+                CloseHandle(restoreEvent);
+            }
+            return;
+        }
+    }
 
-    // Signal immediately after queuing UI-thread restores so FixTB.exe exits
-    // instantaneously without waiting on XAML Diagnostics UnadviseVisualTreeChange
-    // (which can stall when called from a thread-pool wait callback).
+    m_tree.RestoreAll();
     if (signalRestoreDone && m_restoreDoneEvent) {
         SetEvent(m_restoreDoneEvent);
     }

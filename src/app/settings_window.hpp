@@ -66,21 +66,36 @@ private:
         kCtrlCardSolid,
 
         kCtrlNormalOpacity = 20,
+        kCtrlNormalBlur,
         kCtrlNormalColor,
-        kCtrlMaxMode,
+        kCtrlNormalNoColor,
+        kCtrlMaxMode = 30,
+        kCtrlMaxCardUseSame,
+        kCtrlMaxCardNormal,
+        kCtrlMaxCardClear,
+        kCtrlMaxCardAcrylic,
+        kCtrlMaxCardSolid,
         kCtrlMaxOpacity,
+        kCtrlMaxBlur,
         kCtrlMaxColor,
+        kCtrlMaxNoColor,
 
-        kCtrlStartWithWindows = 30,
+        kCtrlStartWithWindows = 40,
         kCtrlEnableLogging,
         kCtrlResetCrashGuard,
 
-        kCtrlVolumeControl = 40,
+        kCtrlVolumeControl = 50,
         kCtrlDockAnimation,
         kCtrlDockScale,
+        kCtrlShakeToFindCursor,
+        kCtrlShakeBallSize,
+        kCtrlShakeBallColor,
+        kCtrlShakeTriggerMs,
+        kCtrlShakeHoldMs,
 
-        kCtrlOpenDataFolder = 50,
+        kCtrlOpenDataFolder = 60,
         kCtrlOpenRepo,
+        kCtrlCheckForUpdates,
 
         kCtrlOk = 90,
         kCtrlCancel
@@ -131,9 +146,10 @@ private:
     void DrawDropdownOverlay();
 
     void DrawNavIcon(SettingsPage page, float cx, float cy, const D2D1_COLOR_F& color);
-    void DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, const wchar_t* label, bool selected);
+    void DrawPreviewCard(const ControlRect& ctrl, TaskbarMode mode, const wchar_t* label, bool selected,
+                         uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool noColor, bool isUseSame = false);
     void DrawSliderRow(const ControlRect& ctrl, const wchar_t* label, uint8_t value, bool enabled, bool focused);
-    void DrawColorRow(const ControlRect& ctrl, const wchar_t* label, uint8_t r, uint8_t g, uint8_t b, bool enabled, bool focused);
+    void DrawColorRow(const ControlRect& ctrl, const wchar_t* label, uint8_t r, uint8_t g, uint8_t b, bool noColor, bool enabled, bool focused);
     void DrawDropdownRow(const ControlRect& ctrl, const wchar_t* label, const std::wstring& valueText, bool enabled, bool focused);
     void DrawToggleRow(const ControlRect& ctrl, const wchar_t* label, const wchar_t* subtitle, bool on, bool enabled, bool focused);
     void DrawButton(const ControlRect& ctrl, const wchar_t* label, bool accent, bool enabled, bool focused);
