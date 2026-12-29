@@ -5,6 +5,48 @@
 #include <cwchar>
 
 namespace fixtb {
+namespace {
+
+enum class PreferredAppMode : int {
+    Default = 0,
+    AllowDark = 1,
+    ForceDark = 2,
+    ForceLight = 3,
+    Max = 4
+};
+
+using SetPreferredAppModeFn = PreferredAppMode(WINAPI*)(PreferredAppMode);
+using AllowDarkModeForWindowFn = bool(WINAPI*)(HWND, bool);
+using FlushMenuThemesFn = void(WINAPI*)();
+
+void EnableDarkMenusForWindow(HWND hwnd) {
+    static HMODULE uxtheme = LoadLibraryW(L"uxtheme.dll");
+    if (!uxtheme) {
+        return;
+    }
+    static auto setPreferredAppMode = reinterpret_cast<SetPreferredAppModeFn>(
+        GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
+    static auto allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>(
+        GetProcAddress(uxtheme, MAKEINTRESOURCEA(133)));
+    static auto flushMenuThemes = reinterpret_cast<FlushMenuThemesFn>(
+        GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+
+    static bool initialized = false;
+    if (!initialized) {
+        if (setPreferredAppMode) {
+            setPreferredAppMode(PreferredAppMode::AllowDark);
+        }
+        initialized = true;
+    }
+    if (hwnd && allowDarkModeForWindow) {
+        allowDarkModeForWindow(hwnd, true);
+    }
+    if (flushMenuThemes) {
+        flushMenuThemes();
+    }
+}
+
+} // namespace
 
 TrayIcon::~TrayIcon() {
     Destroy();
@@ -12,6 +54,7 @@ TrayIcon::~TrayIcon() {
 
 bool TrayIcon::Create(HWND ownerHwnd, const wchar_t* tooltip) {
     Destroy();
+    EnableDarkMenusForWindow(ownerHwnd);
 
     HINSTANCE hInst = GetModuleHandleW(nullptr);
     HICON icon = static_cast<HICON>(LoadImageW(
@@ -92,7 +135,11 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
     CheckMenuRadioItem(menu, kCmdModeNormal, kCmdModeSolid, checkedMode, MF_BYCOMMAND);
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kCmdPickColor, L"Pick Color...");
+    const bool normalGlass = (settings.normalStyle.mode == TaskbarMode::Acrylic && settings.normalStyle.noColor != 0);
+    AppendMenuW(menu,
+                MF_STRING | (normalGlass ? MF_GRAYED : 0),
+                kCmdPickColor,
+                normalGlass ? L"Pick Color... (Glass)" : L"Pick Color...");
 
     HMENU opacityMenu = CreatePopupMenu();
     if (opacityMenu) {
@@ -127,7 +174,11 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
         CheckMenuRadioItem(maxMenu, kCmdMaxUseSame, kCmdMaxSolid, checkedMax, MF_BYCOMMAND);
 
         AppendMenuW(maxMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(maxMenu, MF_STRING, kCmdMaxPickColor, L"Pick Color...");
+        const bool maxGlass = (settings.maximizedMode == MaximizedMode::Acrylic && settings.maximizedNoColor);
+        AppendMenuW(maxMenu,
+                    MF_STRING | (maxGlass ? MF_GRAYED : 0),
+                    kCmdMaxPickColor,
+                    maxGlass ? L"Pick Color... (Glass)" : L"Pick Color...");
 
         HMENU maxOpacityMenu = CreatePopupMenu();
         if (maxOpacityMenu) {
@@ -184,6 +235,7 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
 
     POINT pt{};
     GetCursorPos(&pt);
+    EnableDarkMenusForWindow(ownerHwnd);
     SetForegroundWindow(ownerHwnd);
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LEFTALIGN, pt.x, pt.y, 0, ownerHwnd, nullptr);
     PostMessageW(ownerHwnd, WM_NULL, 0, 0);

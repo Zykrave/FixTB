@@ -1,7 +1,9 @@
 #include "app.hpp"
 
 #include "injector.hpp"
+#include "updater.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cwchar>
 
@@ -11,6 +13,71 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"FixTB_HiddenHostWindow";
 constexpr UINT kDeferredAttachMsg    = WM_APP + 10;
 
+enum ACCENT_STATE {
+    ACCENT_DISABLED = 0,
+    ACCENT_ENABLE_GRADIENT = 1,
+    ACCENT_ENABLE_TRANSPARENTGRADIENT = 2,
+    ACCENT_ENABLE_BLURBEHIND = 3,
+    ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
+    ACCENT_INVALID_STATE = 5
+};
+
+struct ACCENT_POLICY {
+    ACCENT_STATE AccentState;
+    DWORD AccentFlags;
+    DWORD GradientColor; // 0xAABBGGRR
+    DWORD AnimationId;
+};
+
+struct WINDOWCOMPOSITIONATTRIBDATA {
+    DWORD Attrib;
+    PVOID pvData;
+    SIZE_T cbData;
+};
+
+using SetWindowCompositionAttributeFn = BOOL(WINAPI*)(HWND, WINDOWCOMPOSITIONATTRIBDATA*);
+
+void ApplyTaskbarCompositionAttribute(HWND taskbarHwnd, const TaskbarStyle& style, BoundedLogger* logger = nullptr) {
+    if (!taskbarHwnd || !IsWindow(taskbarHwnd)) {
+        return;
+    }
+
+    static HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    static auto setWca = user32
+        ? reinterpret_cast<SetWindowCompositionAttributeFn>(
+              GetProcAddress(user32, "SetWindowCompositionAttribute"))
+        : nullptr;
+    if (!setWca) {
+        if (logger) {
+            logger->Log(L"SetWindowCompositionAttribute not available in user32.dll");
+        }
+        return;
+    }
+
+    constexpr DWORD WCA_ACCENT_POLICY = 19;
+    ACCENT_POLICY policy{};
+    policy.AccentState = ACCENT_DISABLED;
+    policy.AccentFlags = 0;
+    policy.GradientColor = 0;
+    (void)style;
+
+    WINDOWCOMPOSITIONATTRIBDATA data{};
+    data.Attrib = WCA_ACCENT_POLICY;
+    data.pvData = &policy;
+    data.cbData = sizeof(policy);
+    const BOOL ok = setWca(taskbarHwnd, &data);
+    if (!ok && logger) {
+        logger->Log(L"SetWindowCompositionAttribute failed for hwnd=%p (err=%lu)",
+                    taskbarHwnd, GetLastError());
+    }
+}
+
+void ResetTaskbarCompositionAttribute(HWND taskbarHwnd, BoundedLogger* logger = nullptr) {
+    TaskbarStyle disabled{};
+    disabled.mode = TaskbarMode::Normal;
+    ApplyTaskbarCompositionAttribute(taskbarHwnd, disabled, logger);
+}
+
 } // namespace
 
 FixTBApp::FixTBApp() = default;
@@ -18,6 +85,8 @@ FixTBApp::FixTBApp() = default;
 FixTBApp::~FixTBApp() {
     m_welcomeWindow.Close();
     m_settingsWindow.CloseWithoutSaving();
+    m_cursorShake.Shutdown();
+    m_blur.DestroyAll();
     m_volume.SetEnabled(false, nullptr);
     m_monitors.Stop();
     m_tray.Destroy();
@@ -78,6 +147,15 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, 
     });
 
     m_volume.SetEnabled(m_settings.volumeControlEnabled, &m_logger);
+    m_cursorShake.Initialize(m_hInstance, m_hwnd, &m_logger);
+    m_cursorShake.SetAppearance(
+        m_settings.shakeBallSizePx,
+        m_settings.shakeBallColor,
+        m_settings.shakeTriggerMs,
+        m_settings.shakeHoldMs);
+    m_cursorShake.SetEnabled(m_settings.shakeToFindCursor);
+
+    StartWeeklyUpdateCheckAsync(m_settings, &m_logger);
 
     PublishSharedState(false);
 
@@ -221,6 +299,7 @@ void FixTBApp::PublishSharedState(bool requestShutdown) {
         monitors.size() < kMaxMonitors ? monitors.size() : kMaxMonitors);
     m_sharedState->monitorCount = count;
 
+    std::vector<BlurTarget> blurTargets;
     for (uint32_t i = 0; i < count; ++i) {
         MonitorEntry& dst = m_sharedState->monitors[i];
         const auto& src = monitors[i];
@@ -231,6 +310,19 @@ void FixTBApp::PublishSharedState(bool requestShutdown) {
         dst.widthDip = src.widthDip;
         dst.heightDip = src.heightDip;
         dst.style = src.isMaximized ? ResolveMaximizedStyle(m_settings) : m_settings.normalStyle;
+
+        // Always keep Shell_TrayWnd accent disabled so our independent blur overlay handles Acrylic.
+        ResetTaskbarCompositionAttribute(src.taskbarHwnd, &m_logger);
+        if (!requestShutdown && dst.style.mode == TaskbarMode::Acrylic) {
+            blurTargets.push_back(BlurTarget{ src.taskbarHwnd, dst.style });
+        }
+    }
+
+    if (requestShutdown) {
+        m_blur.DestroyAll();
+    } else {
+        m_blur.Initialize(m_hInstance, m_hwnd, &m_logger);
+        m_blur.UpdateTargets(blurTargets);
     }
 
     InterlockedIncrement(&m_sharedState->sequence);
@@ -350,6 +442,13 @@ void FixTBApp::ResetCrashGuard(bool reattach) {
 void FixTBApp::ApplyLiveSettings(const AppSettings& s) {
     m_logger.SetEnabled(s.enableLogging);
     m_volume.SetEnabled(s.volumeControlEnabled, &m_logger);
+    m_cursorShake.Initialize(m_hInstance, m_hwnd, &m_logger);
+    m_cursorShake.SetAppearance(
+        s.shakeBallSizePx,
+        s.shakeBallColor,
+        s.shakeTriggerMs,
+        s.shakeHoldMs);
+    m_cursorShake.SetEnabled(s.shakeToFindCursor);
     UpdateTrayTooltip();
     PublishSharedState(false);
 }
@@ -430,8 +529,12 @@ void FixTBApp::RequestShutdownAndRestore() {
     PublishSharedState(true);
 
     if (m_attachedThisRun && m_restoreDoneEvent) {
-        const DWORD waitRes = WaitForSingleObject(m_restoreDoneEvent, 250);
-        m_logger.Log(L"Restore-done wait result: %lu", waitRes);
+        const DWORD waitRes = WaitForSingleObject(m_restoreDoneEvent, 1000);
+        if (waitRes == WAIT_TIMEOUT) {
+            m_logger.Log(L"Restore-done wait timed out after 1000 ms.");
+        } else {
+            m_logger.Log(L"Restore-done wait result: %lu", waitRes);
+        }
     }
 }
 
@@ -474,6 +577,7 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
 
     case kCmdPickColor:
         if (TrayIcon::PickColor(m_hwnd, m_settings.normalStyle.r, m_settings.normalStyle.g, m_settings.normalStyle.b)) {
+            m_settings.normalStyle.noColor = 0;
             if (m_settings.normalStyle.mode == TaskbarMode::Normal || m_settings.normalStyle.mode == TaskbarMode::Clear) {
                 m_settings.normalStyle.mode = TaskbarMode::Solid;
             }
@@ -496,6 +600,7 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
 
     case kCmdMaxPickColor:
         if (TrayIcon::PickColor(m_hwnd, m_settings.maximizedColorR, m_settings.maximizedColorG, m_settings.maximizedColorB)) {
+            m_settings.maximizedNoColor = false;
             if (m_settings.maximizedMode != MaximizedMode::Acrylic && m_settings.maximizedMode != MaximizedMode::Solid) {
                 m_settings.maximizedMode = MaximizedMode::Solid;
             }
@@ -606,6 +711,10 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_TIMER:
         if (wParam == MonitorTracker::kSettleTimerId) {
             m_monitors.HandleSettleTimer();
+        } else if (wParam == TaskbarBlurBackdrop::kTimerId) {
+            m_blur.Tick();
+        } else if (wParam == CursorShakeFinder::kTimerId) {
+            m_cursorShake.Tick();
         }
         return 0;
 
@@ -631,10 +740,14 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         return 0;
 
     case WM_SETTINGCHANGE:
-        if (lParam != 0) {
+        if (wParam == SPI_SETDESKWALLPAPER) {
+            m_logger.Log(L"WM_SETTINGCHANGE (SPI_SETDESKWALLPAPER) received.");
+            m_blur.ReloadWallpaper();
+        } else if (lParam != 0) {
             const wchar_t* param = reinterpret_cast<const wchar_t*>(lParam);
             if (wcscmp(param, L"ImmersiveColorSet") == 0) {
                 m_logger.Log(L"WM_SETTINGCHANGE (ImmersiveColorSet) received.");
+                m_blur.ReloadWallpaper();
                 PublishSharedState(false);
             }
         }

@@ -20,7 +20,7 @@ inline constexpr wchar_t kRequestExitMsgName[]  = L"FixTB_RequestExit_v1";
 inline constexpr wchar_t kHiddenWindowClass[]   = L"FixTB_HiddenHostWindow";
 
 inline constexpr uint32_t kSharedMagic   = 0x46544231u; // "FTB1"
-inline constexpr uint32_t kSharedVersion = 1u;
+inline constexpr uint32_t kSharedVersion = 3u;
 inline constexpr uint32_t kMaxMonitors   = 16u;
 
 inline constexpr uint32_t kMinWin11Build = 22000u;
@@ -44,7 +44,9 @@ struct TaskbarStyle {
     uint8_t r = 0x1C;
     uint8_t g = 0x1C;
     uint8_t b = 0x1C;
-    uint8_t a = 0xCC; // Opacity (0-255)
+    uint8_t a = 0xCC; // Opacity / transparency tint (0-255)
+    uint8_t noColor = 0; // Non-zero = neutral frosted glass (no color tint) in Acrylic mode
+    uint8_t blur = 38;   // Blur intensity (0-100%; 0 = pure clear glass, 100 = max radius 16)
 };
 
 struct MonitorEntry {
@@ -78,7 +80,9 @@ inline bool operator==(const TaskbarStyle& lhs, const TaskbarStyle& rhs) {
            lhs.r == rhs.r &&
            lhs.g == rhs.g &&
            lhs.b == rhs.b &&
-           lhs.a == rhs.a;
+           lhs.a == rhs.a &&
+           lhs.noColor == rhs.noColor &&
+           lhs.blur == rhs.blur;
 }
 
 inline bool operator!=(const TaskbarStyle& lhs, const TaskbarStyle& rhs) {

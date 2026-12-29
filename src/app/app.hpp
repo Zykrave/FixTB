@@ -1,5 +1,7 @@
 #pragma once
 
+#include "blur_backdrop.hpp"
+#include "cursor_shake.hpp"
 #include "ipc_protocol.hpp"
 #include "logger.hpp"
 #include "monitor.hpp"
@@ -58,6 +60,8 @@ private:
     TrayIcon m_tray{};
     MonitorTracker m_monitors{};
     TaskbarVolumeControl m_volume{};
+    TaskbarBlurBackdrop m_blur{};
+    CursorShakeFinder m_cursorShake{};
     SettingsWindow m_settingsWindow{};
     WelcomeWindow m_welcomeWindow{};
 

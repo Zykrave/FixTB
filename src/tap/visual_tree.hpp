@@ -5,7 +5,10 @@
 
 #include <windows.h>
 #include <xamlom.h>
+#include <atomic>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -71,7 +74,7 @@ public:
     void Unregister(InstanceHandle handle);
 
     void ApplyState(const SharedState& stateSnapshot);
-    void RestoreAll();
+    void RestoreAll(std::function<void()> onDone = nullptr);
     void Clear();
 
 private:
@@ -85,10 +88,19 @@ private:
     void ApplyDockAnimation(const TrackedElement& entry, const SharedState& state);
     void UpdateDockWave(InstanceHandle hoveredHandle, bool isEntering);
     void RestoreElement(const TrackedElement& entry);
+    void RestoreClearedChildren();
+
+    struct ClearedChild {
+        winrt::weak_ref<winrt::Windows::UI::Xaml::DependencyObject> object{};
+        winrt::Windows::UI::Core::CoreDispatcher dispatcher{ nullptr };
+        winrt::Windows::UI::Xaml::Media::Brush originalBrush{ nullptr };
+        double originalOpacity = 1.0;
+    };
 
     BoundedLogger& m_logger;
     std::mutex m_mutex;
     std::unordered_map<InstanceHandle, TrackedElement> m_elements;
+    std::vector<ClearedChild> m_clearedChildren;
     InstanceHandle m_hoveredHandle = 0;
     double m_dockHoverFactor = 1.25;
 };
