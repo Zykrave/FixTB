@@ -7,10 +7,6 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-# Read-only permissions ensure no branch (including experiment) can publish releases.
-permissions:
-  contents: read
-
 jobs:
   build-release-x64:
     runs-on: windows-latest
@@ -18,23 +14,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Determine build labels
-        id: meta
-        shell: pwsh
-        run: |
-          $isMain = "${{ github.ref }}" -eq "refs/heads/main"
-          $shortSha = "${{ github.sha }}".Substring(0, 7)
-          $safeBranch = ("${{ github.ref_name }}" -replace '[/\\:*?"<>|]', '-')
-          if ($isMain) {
-            "is_main=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            "artifact_name=FixTB-win-x64" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            "zip_name=FixTB-win-x64.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          } else {
-            "is_main=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            "artifact_name=Ex [$safeBranch] FixTB-win-x64-$shortSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            "zip_name=Ex-$safeBranch-FixTB-win-x64-$shortSha.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          }
 
       - name: Generate Windows .ico icons and 2x+ settings artwork from SVG
         shell: pwsh
@@ -53,7 +32,6 @@ jobs:
         run: cmake --build build --config Release --target FixTB --parallel
 
       - name: Build Inno Setup installer (FixTB-Setup-x64.exe)
-        if: steps.meta.outputs.is_main == 'true'
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -67,22 +45,19 @@ jobs:
       - name: Stage portable single-EXE package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item build/src/app/Release/FixTB.exe dist/
           Copy-Item LICENSE dist/
-          $zipName = "${{ steps.meta.outputs.zip_name }}"
-          Compress-Archive -Path dist/FixTB.exe, dist/LICENSE -DestinationPath $zipName -Force
-          Get-ChildItem $zipName | Format-Table Name, Length
+          Compress-Archive -Path dist/FixTB.exe, dist/LICENSE -DestinationPath FixTB-win-x64.zip -Force
+          Get-ChildItem FixTB-win-x64.zip, dist/FixTB-Setup-x64.exe | Format-Table Name, Length
 
       - name: Upload portable zip artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.meta.outputs.artifact_name }}
-          path: ${{ steps.meta.outputs.zip_name }}
+          name: FixTB-win-x64
+          path: FixTB-win-x64.zip
           retention-days: 30
 
       - name: Upload installer artifact
-        if: steps.meta.outputs.is_main == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: FixTB-Setup-x64
