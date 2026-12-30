@@ -120,96 +120,140 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
     SetMenuDefaultItem(menu, kCmdOpenSettings, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
-    AppendMenuW(menu, MF_STRING, kCmdModeNormal,  L"Normal");
-    AppendMenuW(menu, MF_STRING, kCmdModeClear,   L"Clear");
-    AppendMenuW(menu, MF_STRING, kCmdModeAcrylic, L"Acrylic");
-    AppendMenuW(menu, MF_STRING, kCmdModeSolid,   L"Solid Color");
+    auto transparencyPctFromAlpha = [](uint8_t a) -> int {
+        return 100 - ((static_cast<int>(a) * 100 + 127) / 255);
+    };
+    auto nearestTransCmd = [&](uint8_t a, UINT baseCmd) -> UINT {
+        const int pct = transparencyPctFromAlpha(a);
+        if (pct < 10)  return baseCmd + 0; // 0%
+        if (pct < 30)  return baseCmd + 1; // 20%
+        if (pct < 50)  return baseCmd + 2; // 40%
+        if (pct < 70)  return baseCmd + 3; // 60%
+        if (pct < 90)  return baseCmd + 4; // 80%
+        return baseCmd + 5;                // 100%
+    };
+    auto nearestBlurCmd = [](uint8_t blur, UINT baseCmd) -> UINT {
+        if (blur < 13) return baseCmd + 0; // 0%
+        if (blur < 38) return baseCmd + 1; // 25%
+        if (blur < 63) return baseCmd + 2; // 50%
+        if (blur < 88) return baseCmd + 3; // 75%
+        return baseCmd + 4;                // 100%
+    };
 
-    UINT checkedMode = kCmdModeNormal;
-    switch (settings.normalStyle.mode) {
-    case TaskbarMode::Normal:  checkedMode = kCmdModeNormal;  break;
-    case TaskbarMode::Clear:   checkedMode = kCmdModeClear;   break;
-    case TaskbarMode::Acrylic: checkedMode = kCmdModeAcrylic; break;
-    case TaskbarMode::Solid:   checkedMode = kCmdModeSolid;   break;
+    // When Minimized submenu (symmetric with When Maximized)
+    HMENU minMenu = CreatePopupMenu();
+    if (minMenu) {
+        AppendMenuW(minMenu, MF_STRING, kCmdModeNormal,  L"Normal");
+        AppendMenuW(minMenu, MF_STRING, kCmdModeAcrylic, L"Acrylic");
+
+        const UINT checkedMode = (settings.normalStyle.mode == TaskbarMode::Acrylic)
+            ? kCmdModeAcrylic
+            : kCmdModeNormal;
+        CheckMenuRadioItem(minMenu, kCmdModeNormal, kCmdModeAcrylic, checkedMode, MF_BYCOMMAND);
+
+        AppendMenuW(minMenu, MF_SEPARATOR, 0, nullptr);
+        const bool normalIsAcrylic = (settings.normalStyle.mode == TaskbarMode::Acrylic);
+        const bool normalGlass = normalIsAcrylic && (settings.normalStyle.noColor != 0);
+
+        HMENU transMenu = CreatePopupMenu();
+        if (transMenu) {
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans0,   L"0%");
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans20,  L"20%");
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans40,  L"40%");
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans60,  L"60%");
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans80,  L"80%");
+            AppendMenuW(transMenu, MF_STRING, kCmdTrans100, L"100%");
+            CheckMenuRadioItem(transMenu, kCmdTrans0, kCmdTrans100,
+                               nearestTransCmd(settings.normalStyle.a, kCmdTrans0), MF_BYCOMMAND);
+            AppendMenuW(minMenu, MF_POPUP | (normalIsAcrylic ? 0 : MF_GRAYED),
+                        reinterpret_cast<UINT_PTR>(transMenu), L"Transparency");
+        }
+
+        HMENU blurMenu = CreatePopupMenu();
+        if (blurMenu) {
+            AppendMenuW(blurMenu, MF_STRING, kCmdBlur0,   L"0%");
+            AppendMenuW(blurMenu, MF_STRING, kCmdBlur25,  L"25%");
+            AppendMenuW(blurMenu, MF_STRING, kCmdBlur50,  L"50%");
+            AppendMenuW(blurMenu, MF_STRING, kCmdBlur75,  L"75%");
+            AppendMenuW(blurMenu, MF_STRING, kCmdBlur100, L"100%");
+            CheckMenuRadioItem(blurMenu, kCmdBlur0, kCmdBlur100,
+                               nearestBlurCmd(settings.normalStyle.blur, kCmdBlur0), MF_BYCOMMAND);
+            AppendMenuW(minMenu, MF_POPUP | (normalIsAcrylic ? 0 : MF_GRAYED),
+                        reinterpret_cast<UINT_PTR>(blurMenu), L"Blur");
+        }
+
+        AppendMenuW(minMenu,
+                    MF_STRING | (normalGlass ? MF_CHECKED : MF_UNCHECKED) | (normalIsAcrylic ? 0 : MF_GRAYED),
+                    kCmdNoColorToggle, L"No color (Glass)");
+        AppendMenuW(minMenu,
+                    MF_STRING | ((normalIsAcrylic && !normalGlass) ? 0 : MF_GRAYED),
+                    kCmdPickColor, L"Pick Color...");
+
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(minMenu), L"When Minimized");
     }
-    CheckMenuRadioItem(menu, kCmdModeNormal, kCmdModeSolid, checkedMode, MF_BYCOMMAND);
 
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    const bool normalGlass = (settings.normalStyle.mode == TaskbarMode::Acrylic && settings.normalStyle.noColor != 0);
-    AppendMenuW(menu,
-                MF_STRING | (normalGlass ? MF_GRAYED : 0),
-                kCmdPickColor,
-                normalGlass ? L"Pick Color... (Glass)" : L"Pick Color...");
-
-    HMENU opacityMenu = CreatePopupMenu();
-    if (opacityMenu) {
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity100, L"100%");
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity85,  L"85%");
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity70,  L"70%");
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity50,  L"50%");
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity30,  L"30%");
-        AppendMenuW(opacityMenu, MF_STRING, kCmdOpacity15,  L"15%");
-
-        UINT checkedOp = kCmdOpacity85;
-        if (settings.normalStyle.a >= 242) checkedOp = kCmdOpacity100;
-        else if (settings.normalStyle.a >= 200) checkedOp = kCmdOpacity85;
-        else if (settings.normalStyle.a >= 155) checkedOp = kCmdOpacity70;
-        else if (settings.normalStyle.a >= 105) checkedOp = kCmdOpacity50;
-        else if (settings.normalStyle.a >= 60)  checkedOp = kCmdOpacity30;
-        else checkedOp = kCmdOpacity15;
-
-        CheckMenuRadioItem(opacityMenu, kCmdOpacity100, kCmdOpacity15, checkedOp, MF_BYCOMMAND);
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(opacityMenu), L"Opacity");
-    }
-
+    // When Maximized submenu (1:1 with Settings UI: Same as Desktop, Normal, Acrylic)
     HMENU maxMenu = CreatePopupMenu();
     if (maxMenu) {
-        AppendMenuW(maxMenu, MF_STRING, kCmdMaxUseSame, L"Use Same");
+        AppendMenuW(maxMenu, MF_STRING, kCmdMaxUseSame, L"Same as Desktop");
         AppendMenuW(maxMenu, MF_STRING, kCmdMaxNormal,  L"Normal");
-        AppendMenuW(maxMenu, MF_STRING, kCmdMaxClear,   L"Clear");
         AppendMenuW(maxMenu, MF_STRING, kCmdMaxAcrylic, L"Acrylic");
-        AppendMenuW(maxMenu, MF_STRING, kCmdMaxSolid,   L"Solid Color");
 
-        UINT checkedMax = kCmdMaxUseSame + static_cast<UINT>(settings.maximizedMode);
-        CheckMenuRadioItem(maxMenu, kCmdMaxUseSame, kCmdMaxSolid, checkedMax, MF_BYCOMMAND);
+        UINT checkedMax = kCmdMaxUseSame;
+        if (settings.maximizedMode == MaximizedMode::Normal)       checkedMax = kCmdMaxNormal;
+        else if (settings.maximizedMode == MaximizedMode::Acrylic) checkedMax = kCmdMaxAcrylic;
+        CheckMenuRadioItem(maxMenu, kCmdMaxUseSame, kCmdMaxAcrylic, checkedMax, MF_BYCOMMAND);
 
         AppendMenuW(maxMenu, MF_SEPARATOR, 0, nullptr);
-        const bool maxGlass = (settings.maximizedMode == MaximizedMode::Acrylic && settings.maximizedNoColor);
-        AppendMenuW(maxMenu,
-                    MF_STRING | (maxGlass ? MF_GRAYED : 0),
-                    kCmdMaxPickColor,
-                    maxGlass ? L"Pick Color... (Glass)" : L"Pick Color...");
+        const bool maxIsAcrylic = (settings.maximizedMode == MaximizedMode::Acrylic);
+        const bool maxGlass = maxIsAcrylic && settings.maximizedNoColor;
 
-        HMENU maxOpacityMenu = CreatePopupMenu();
-        if (maxOpacityMenu) {
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity100, L"100%");
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity85,  L"85%");
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity70,  L"70%");
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity50,  L"50%");
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity30,  L"30%");
-            AppendMenuW(maxOpacityMenu, MF_STRING, kCmdMaxOpacity15,  L"15%");
-
-            UINT checkedMaxOp = kCmdMaxOpacity85;
-            if (settings.maximizedOpacity >= 242) checkedMaxOp = kCmdMaxOpacity100;
-            else if (settings.maximizedOpacity >= 200) checkedMaxOp = kCmdMaxOpacity85;
-            else if (settings.maximizedOpacity >= 155) checkedMaxOp = kCmdMaxOpacity70;
-            else if (settings.maximizedOpacity >= 105) checkedMaxOp = kCmdMaxOpacity50;
-            else if (settings.maximizedOpacity >= 60)  checkedMaxOp = kCmdMaxOpacity30;
-            else checkedMaxOp = kCmdMaxOpacity15;
-
-            CheckMenuRadioItem(maxOpacityMenu, kCmdMaxOpacity100, kCmdMaxOpacity15, checkedMaxOp, MF_BYCOMMAND);
-            AppendMenuW(maxMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(maxOpacityMenu), L"Opacity");
+        HMENU maxTransMenu = CreatePopupMenu();
+        if (maxTransMenu) {
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans0,   L"0%");
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans20,  L"20%");
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans40,  L"40%");
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans60,  L"60%");
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans80,  L"80%");
+            AppendMenuW(maxTransMenu, MF_STRING, kCmdMaxTrans100, L"100%");
+            CheckMenuRadioItem(maxTransMenu, kCmdMaxTrans0, kCmdMaxTrans100,
+                               nearestTransCmd(settings.maximizedOpacity, kCmdMaxTrans0), MF_BYCOMMAND);
+            AppendMenuW(maxMenu, MF_POPUP | (maxIsAcrylic ? 0 : MF_GRAYED),
+                        reinterpret_cast<UINT_PTR>(maxTransMenu), L"Transparency");
         }
+
+        HMENU maxBlurMenu = CreatePopupMenu();
+        if (maxBlurMenu) {
+            AppendMenuW(maxBlurMenu, MF_STRING, kCmdMaxBlur0,   L"0%");
+            AppendMenuW(maxBlurMenu, MF_STRING, kCmdMaxBlur25,  L"25%");
+            AppendMenuW(maxBlurMenu, MF_STRING, kCmdMaxBlur50,  L"50%");
+            AppendMenuW(maxBlurMenu, MF_STRING, kCmdMaxBlur75,  L"75%");
+            AppendMenuW(maxBlurMenu, MF_STRING, kCmdMaxBlur100, L"100%");
+            CheckMenuRadioItem(maxBlurMenu, kCmdMaxBlur0, kCmdMaxBlur100,
+                               nearestBlurCmd(settings.maximizedBlur, kCmdMaxBlur0), MF_BYCOMMAND);
+            AppendMenuW(maxMenu, MF_POPUP | (maxIsAcrylic ? 0 : MF_GRAYED),
+                        reinterpret_cast<UINT_PTR>(maxBlurMenu), L"Blur");
+        }
+
+        AppendMenuW(maxMenu,
+                    MF_STRING | (maxGlass ? MF_CHECKED : MF_UNCHECKED) | (maxIsAcrylic ? 0 : MF_GRAYED),
+                    kCmdMaxNoColorToggle, L"No color (Glass)");
+        AppendMenuW(maxMenu,
+                    MF_STRING | ((maxIsAcrylic && !maxGlass) ? 0 : MF_GRAYED),
+                    kCmdMaxPickColor, L"Pick Color...");
 
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(maxMenu), L"When Maximized");
     }
 
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     HMENU extrasMenu = CreatePopupMenu();
     if (extrasMenu) {
         AppendMenuW(extrasMenu, MF_STRING | (settings.volumeControlEnabled ? MF_CHECKED : MF_UNCHECKED),
                     kCmdVolumeControlToggle, L"Taskbar Volume Control");
         AppendMenuW(extrasMenu, MF_STRING | (settings.dockAnimationEnabled ? MF_CHECKED : MF_UNCHECKED),
                     kCmdDockAnimToggle, L"Dock Hover Animation");
+        AppendMenuW(extrasMenu, MF_STRING | (settings.shakeToFindCursor ? MF_CHECKED : MF_UNCHECKED),
+                    kCmdShakeToFindCursorToggle, L"Shake to find cursor (Experimental)");
 
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(extrasMenu), L"Extras");
     }
@@ -219,6 +263,8 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
                 kCmdStartWithWindows, L"Start with Windows");
     AppendMenuW(menu, MF_STRING | (settings.enableLogging ? MF_CHECKED : MF_UNCHECKED),
                 kCmdToggleLogging, L"Enable Logging");
+    AppendMenuW(menu, MF_STRING | (settings.checkForUpdates ? MF_CHECKED : MF_UNCHECKED),
+                kCmdCheckForUpdatesToggle, L"Check for updates weekly");
 
     if (settings.crashGuardTripped || settings.crashCount > 0) {
         wchar_t label[64]{};
@@ -231,6 +277,7 @@ void TrayIcon::ShowContextMenu(HWND ownerHwnd, const AppSettings& settings) {
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kCmdRestart, L"Restart FixTB");
     AppendMenuW(menu, MF_STRING, kCmdExit, L"Exit");
 
     POINT pt{};

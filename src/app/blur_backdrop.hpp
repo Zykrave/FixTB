@@ -4,6 +4,7 @@
 #include "logger.hpp"
 
 #include <windows.h>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -27,7 +28,8 @@ public:
 
     void Initialize(HINSTANCE hInstance, HWND timerOwnerHwnd, BoundedLogger* logger = nullptr);
     void UpdateTargets(const std::vector<BlurTarget>& targets);
-    void ReloadWallpaper();
+    void ReloadWallpaper(bool force = false);
+    bool CheckWallpaperChanged();
     void Tick();
     void DestroyAll();
 
@@ -47,13 +49,19 @@ private:
         std::vector<uint32_t> smallBuf;
         std::vector<uint32_t> smallScratch;
         std::vector<uint32_t> baseStrip;
+        std::wstring wallpaperPath;
+        FILETIME wallpaperWriteTime{};
+        ULONGLONG wallpaperFileSize = 0;
+        bool hasWallpaperStamp = false;
         bool hasBaseStrip = false;
+        bool baseStripIsWallpaper = false;
         bool dirty = true;
         bool taskbarFrameExtended = false;
         bool loggedOnce = false;
     };
 
-    bool LoadWallpaperCrop(HWND taskbarHwnd, const RECT& taskbarRc, int w, int h, std::vector<uint32_t>& outPixels);
+    bool ReadWallpaperStamp(std::wstring& outPath, FILETIME& outWriteTime, ULONGLONG& outFileSize) const;
+    bool LoadWallpaperCrop(HWND taskbarHwnd, const RECT& taskbarRc, int w, int h, const std::wstring& preferredPath, std::vector<uint32_t>& outPixels);
 
     bool EnsureWindowClass();
     bool EnsureOverlay(OverlayEntry& entry, HWND taskbarHwnd);

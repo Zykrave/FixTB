@@ -1,11 +1,14 @@
 #include "blur_backdrop.hpp"
 
 #include <dwmapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <wincodec.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace fixtb {
 namespace {
@@ -326,7 +329,200 @@ void TaskbarBlurBackdrop::ReleaseSurface(OverlayEntry& entry) {
     entry.smallScratch.clear();
     entry.baseStrip.clear();
     entry.hasBaseStrip = false;
+    entry.baseStripIsWallpaper = false;
+    entry.hasWallpaperStamp = false;
+    entry.wallpaperFileSize = 0;
     entry.dirty = true;
+}
+
+std::wstring QueryDesktopWallpaperCom(HMONITOR targetMon);
+
+bool TaskbarBlurBackdrop::ReadWallpaperStamp(std::wstring& outPath, FILETIME& outWriteTime, ULONGLONG& outFileSize) const {
+    outPath.clear();
+    outWriteTime = {};
+    outFileSize = 0;
+
+    auto readFileMeta = [](const wchar_t* path, FILETIME& ft, ULONGLONG& sz) -> bool {
+        if (!path || path[0] == L'\0') {
+            return false;
+        }
+        WIN32_FILE_ATTRIBUTE_DATA fad{};
+        if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) {
+            return false;
+        }
+        ft = fad.ftLastWriteTime;
+        sz = (static_cast<ULONGLONG>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+        return sz > 0;
+    };
+
+    // Source 1: IDesktopWallpaper::GetWallpaper (accurate per-monitor active wallpaper on Windows 11,
+    // including across virtual desktops with different wallpapers).
+    HWND firstTaskbar = m_entries.empty() ? nullptr : m_entries.begin()->first;
+    HMONITOR mon = firstTaskbar ? MonitorFromWindow(firstTaskbar, MONITOR_DEFAULTTONEAREST) : nullptr;
+    const std::wstring comPath = QueryDesktopWallpaperCom(mon);
+    FILETIME comTime{};
+    ULONGLONG comSize = 0;
+    const bool hasCom = !comPath.empty() && readFileMeta(comPath.c_str(), comTime, comSize);
+
+    // Source 2: SPI_GETDESKWALLPAPER
+    wchar_t spiPath[MAX_PATH * 2]{};
+    FILETIME spiTime{};
+    ULONGLONG spiSize = 0;
+    const bool hasSpi = SystemParametersInfoW(SPI_GETDESKWALLPAPER, static_cast<UINT>(_countof(spiPath)), spiPath, 0) &&
+                        readFileMeta(spiPath, spiTime, spiSize);
+
+    // Source 3: %APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper
+    std::wstring transcodedPath;
+    FILETIME tcTime{};
+    ULONGLONG tcSize = 0;
+    bool hasTc = false;
+    PWSTR roaming = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)) && roaming) {
+        transcodedPath = roaming;
+        transcodedPath += L"\\Microsoft\\Windows\\Themes\\TranscodedWallpaper";
+        CoTaskMemFree(roaming);
+        hasTc = readFileMeta(transcodedPath.c_str(), tcTime, tcSize);
+    }
+
+    // Prefer the authoritative active wallpaper from IDesktopWallpaper::GetWallpaper first;
+    // then SPI_GETDESKWALLPAPER; then TranscodedWallpaper (slideshow / Spotlight / extensionless).
+    if (hasCom) {
+        outPath = comPath;
+        outWriteTime = comTime;
+        outFileSize = comSize;
+        return true;
+    }
+    if (hasSpi) {
+        outPath = spiPath;
+        outWriteTime = spiTime;
+        outFileSize = spiSize;
+        return true;
+    }
+    if (hasTc) {
+        outPath = std::move(transcodedPath);
+        outWriteTime = tcTime;
+        outFileSize = tcSize;
+        return true;
+    }
+    if (spiPath[0] != L'\0') {
+        outPath = spiPath;
+    }
+    return false;
+}
+
+bool ReadRegistryWallpaperFraming(int& outStyle, bool& outTile) {
+    outStyle = 10; // Fill (Windows 11 default)
+    outTile = false;
+
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS) {
+        return false;
+    }
+
+    wchar_t buf[32]{};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buf);
+    if (RegQueryValueExW(hKey, L"WallpaperStyle", nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        outStyle = _wtoi(buf);
+    }
+
+    bytes = sizeof(buf);
+    if (RegQueryValueExW(hKey, L"TileWallpaper", nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        outTile = (_wtoi(buf) != 0);
+    }
+
+    RegCloseKey(hKey);
+    return true;
+}
+
+std::wstring QueryDesktopWallpaperCom(HMONITOR targetMon) {
+    std::wstring result;
+    IDesktopWallpaper* dw = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(DesktopWallpaper), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dw))) || !dw) {
+        return result;
+    }
+
+    UINT count = 0;
+    if (SUCCEEDED(dw->GetMonitorDevicePathCount(&count))) {
+        for (UINT i = 0; i < count; ++i) {
+            LPWSTR devId = nullptr;
+            if (SUCCEEDED(dw->GetMonitorDevicePathAt(i, &devId)) && devId) {
+                RECT monRc{};
+                if (SUCCEEDED(dw->GetMonitorRECT(devId, &monRc))) {
+                    HMONITOR hMon = MonitorFromRect(&monRc, MONITOR_DEFAULTTONULL);
+                    if (hMon == targetMon || count == 1) {
+                        LPWSTR wp = nullptr;
+                        if (SUCCEEDED(dw->GetWallpaper(devId, &wp)) && wp) {
+                            if (wp[0] != L'\0') {
+                                result = wp;
+                            }
+                            CoTaskMemFree(wp);
+                        }
+                    }
+                }
+                CoTaskMemFree(devId);
+                if (!result.empty()) {
+                    break;
+                }
+            }
+        }
+    }
+
+    if (result.empty()) {
+        LPWSTR wp = nullptr;
+        if (SUCCEEDED(dw->GetWallpaper(nullptr, &wp)) && wp) {
+            if (wp[0] != L'\0') {
+                result = wp;
+            }
+            CoTaskMemFree(wp);
+        }
+    }
+
+    dw->Release();
+    return result;
+}
+
+bool ReadFileBytes(const wchar_t* path, std::vector<uint8_t>& outBytes) {
+    outBytes.clear();
+    if (!path || path[0] == L'\0') {
+        return false;
+    }
+
+    HANDLE hFile = CreateFileW(
+        path,
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    LARGE_INTEGER li{};
+    if (!GetFileSizeEx(hFile, &li) || li.QuadPart <= 0 || li.QuadPart > 64LL * 1024LL * 1024LL) {
+        CloseHandle(hFile);
+        return false;
+    }
+
+    outBytes.resize(static_cast<size_t>(li.QuadPart));
+    DWORD totalRead = 0;
+    while (totalRead < outBytes.size()) {
+        DWORD chunkRead = 0;
+        const DWORD want = static_cast<DWORD>(std::min<size_t>(outBytes.size() - totalRead, 4 * 1024 * 1024));
+        if (!ReadFile(hFile, outBytes.data() + totalRead, want, &chunkRead, nullptr) || chunkRead == 0) {
+            CloseHandle(hFile);
+            outBytes.clear();
+            return false;
+        }
+        totalRead += chunkRead;
+    }
+
+    CloseHandle(hFile);
+    return true;
 }
 
 bool TaskbarBlurBackdrop::LoadWallpaperCrop(
@@ -334,19 +530,14 @@ bool TaskbarBlurBackdrop::LoadWallpaperCrop(
     const RECT& taskbarRc,
     int w,
     int h,
+    const std::wstring& preferredPath,
     std::vector<uint32_t>& outPixels) {
-    outPixels.assign(static_cast<size_t>(w) * h, 0xFF181818u);
-
-    wchar_t path[MAX_PATH * 2]{};
-    if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, static_cast<UINT>(_countof(path)), path, 0) || path[0] == L'\0') {
-        const COLORREF bg = GetSysColor(COLOR_DESKTOP);
-        const uint32_t fill = 0xFF000000u |
-            (static_cast<uint32_t>(GetRValue(bg)) << 16) |
-            (static_cast<uint32_t>(GetGValue(bg)) << 8) |
-            static_cast<uint32_t>(GetBValue(bg));
-        std::fill(outPixels.begin(), outPixels.end(), fill);
-        return false;
-    }
+    const COLORREF deskBg = GetSysColor(COLOR_DESKTOP);
+    const uint32_t bgFill = 0xFF000000u |
+        (static_cast<uint32_t>(GetRValue(deskBg)) << 16) |
+        (static_cast<uint32_t>(GetGValue(deskBg)) << 8) |
+        static_cast<uint32_t>(GetBValue(deskBg));
+    outPixels.assign(static_cast<size_t>(w) * h, bgFill);
 
     HMONITOR mon = MonitorFromWindow(taskbarHwnd, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};
@@ -357,6 +548,29 @@ bool TaskbarBlurBackdrop::LoadWallpaperCrop(
     const int monW = std::max(1, static_cast<int>(mi.rcMonitor.right - mi.rcMonitor.left));
     const int monH = std::max(1, static_cast<int>(mi.rcMonitor.bottom - mi.rcMonitor.top));
 
+    // Candidate paths in priority order: preferred (TranscodedWallpaper if newer), SPI, IDesktopWallpaper.
+    std::vector<std::wstring> candidates;
+    if (!preferredPath.empty()) {
+        candidates.push_back(preferredPath);
+    }
+    wchar_t spiBuf[MAX_PATH * 2]{};
+    if (SystemParametersInfoW(SPI_GETDESKWALLPAPER, static_cast<UINT>(_countof(spiBuf)), spiBuf, 0) && spiBuf[0] != L'\0') {
+        if (std::find(candidates.begin(), candidates.end(), spiBuf) == candidates.end()) {
+            candidates.push_back(spiBuf);
+        }
+    }
+    const std::wstring comWp = QueryDesktopWallpaperCom(mon);
+    if (!comWp.empty() && std::find(candidates.begin(), candidates.end(), comWp) == candidates.end()) {
+        candidates.push_back(comWp);
+    }
+
+    if (candidates.empty()) {
+        if (m_logger) {
+            m_logger->Log(L"BlurBackdrop LoadWallpaperCrop: no wallpaper path available; using COLOR_DESKTOP.");
+        }
+        return false;
+    }
+
     IWICImagingFactory* factory = nullptr;
     HRESULT hr = CoCreateInstance(
         CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
@@ -364,67 +578,206 @@ bool TaskbarBlurBackdrop::LoadWallpaperCrop(
         return false;
     }
 
+    int wpStyle = 10;
+    bool wpTile = false;
+    ReadRegistryWallpaperFraming(wpStyle, wpTile);
+
     bool ok = false;
-    IWICBitmapDecoder* decoder = nullptr;
-    IWICBitmapFrameDecode* frame = nullptr;
-    IWICFormatConverter* conv = nullptr;
-    IWICBitmapScaler* scaler = nullptr;
+    for (const auto& candidate : candidates) {
+        std::vector<uint8_t> bytes;
+        if (!ReadFileBytes(candidate.c_str(), bytes)) {
+            continue;
+        }
 
-    if (SUCCEEDED(factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder)) &&
-        SUCCEEDED(decoder->GetFrame(0, &frame)) &&
-        SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
-        SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
-        UINT srcW = 0;
-        UINT srcH = 0;
-        if (SUCCEEDED(conv->GetSize(&srcW, &srcH)) && srcW > 0 && srcH > 0) {
-            // Cover-fit wallpaper to monitor dimensions.
-            const double scaleX = static_cast<double>(monW) / static_cast<double>(srcW);
-            const double scaleY = static_cast<double>(monH) / static_cast<double>(srcH);
-            const double scale = std::max(scaleX, scaleY);
-            const UINT scaledW = std::max<UINT>(static_cast<UINT>(monW), static_cast<UINT>(srcW * scale + 0.5));
-            const UINT scaledH = std::max<UINT>(static_cast<UINT>(monH), static_cast<UINT>(srcH * scale + 0.5));
+        IWICStream* stream = nullptr;
+        IWICBitmapDecoder* decoder = nullptr;
+        IWICBitmapFrameDecode* frame = nullptr;
+        IWICFormatConverter* conv = nullptr;
+        IWICBitmapScaler* scaler = nullptr;
 
-            if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
-                SUCCEEDED(scaler->Initialize(conv, scaledW, scaledH, WICBitmapInterpolationModeFant))) {
-                const int offsetX = static_cast<int>((scaledW - static_cast<UINT>(monW)) / 2);
-                const int offsetY = static_cast<int>((scaledH - static_cast<UINT>(monH)) / 2);
+        if (SUCCEEDED(factory->CreateStream(&stream)) &&
+            SUCCEEDED(stream->InitializeFromMemory(bytes.data(), static_cast<DWORD>(bytes.size()))) &&
+            SUCCEEDED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) &&
+            SUCCEEDED(decoder->GetFrame(0, &frame)) &&
+            SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
+            SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+            UINT srcW = 0;
+            UINT srcH = 0;
+            if (SUCCEEDED(conv->GetSize(&srcW, &srcH)) && srcW > 0 && srcH > 0) {
+                UINT scaledW = srcW;
+                UINT scaledH = srcH;
+                int offsetX = 0;
+                int offsetY = 0;
+                bool useScaler = true;
 
-                int cropX = offsetX + static_cast<int>(taskbarRc.left - mi.rcMonitor.left);
-                int cropY = offsetY + static_cast<int>(taskbarRc.top - mi.rcMonitor.top);
-                cropX = std::clamp(cropX, 0, static_cast<int>(scaledW) - 1);
-                cropY = std::clamp(cropY, 0, static_cast<int>(scaledH) - 1);
-                const int copyW = std::min(w, static_cast<int>(scaledW) - cropX);
-                const int copyH = std::min(h, static_cast<int>(scaledH) - cropY);
+                if (wpTile) {
+                    // Tile uses native 1:1 dimensions.
+                    useScaler = false;
+                } else if (wpStyle == 2) {
+                    // Stretch: non-uniform fit to monitor.
+                    scaledW = static_cast<UINT>(monW);
+                    scaledH = static_cast<UINT>(monH);
+                } else if (wpStyle == 6) {
+                    // Fit: contain inside monitor centered over COLOR_DESKTOP.
+                    const double scale = std::min(static_cast<double>(monW) / srcW, static_cast<double>(monH) / srcH);
+                    scaledW = std::max<UINT>(1, static_cast<UINT>(srcW * scale + 0.5));
+                    scaledH = std::max<UINT>(1, static_cast<UINT>(srcH * scale + 0.5));
+                    offsetX = (monW - static_cast<int>(scaledW)) / 2;
+                    offsetY = (monH - static_cast<int>(scaledH)) / 2;
+                } else if (wpStyle == 0) {
+                    // Center: native 1:1 centered over COLOR_DESKTOP.
+                    useScaler = false;
+                    offsetX = (monW - static_cast<int>(srcW)) / 2;
+                    offsetY = (monH - static_cast<int>(srcH)) / 2;
+                } else {
+                    // Fill (10) / Span (22) / default: cover-fit centered on monitor.
+                    const double scale = std::max(static_cast<double>(monW) / srcW, static_cast<double>(monH) / srcH);
+                    scaledW = std::max<UINT>(static_cast<UINT>(monW), static_cast<UINT>(srcW * scale + 0.5));
+                    scaledH = std::max<UINT>(static_cast<UINT>(monH), static_cast<UINT>(srcH * scale + 0.5));
+                    offsetX = (monW - static_cast<int>(scaledW)) / 2;
+                    offsetY = (monH - static_cast<int>(scaledH)) / 2;
+                }
 
-                if (copyW > 0 && copyH > 0) {
-                    WICRect wrc{};
-                    wrc.X = cropX;
-                    wrc.Y = cropY;
-                    wrc.Width = copyW;
-                    wrc.Height = copyH;
-                    const UINT stride = static_cast<UINT>(w) * 4;
-                    if (SUCCEEDED(scaler->CopyPixels(&wrc, stride, stride * static_cast<UINT>(h), reinterpret_cast<BYTE*>(outPixels.data())))) {
-                        ok = true;
+                IWICBitmapSource* source = conv;
+                if (useScaler) {
+                    if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
+                        SUCCEEDED(scaler->Initialize(conv, scaledW, scaledH, WICBitmapInterpolationModeFant))) {
+                        source = scaler;
+                    } else {
+                        source = nullptr;
+                    }
+                }
+
+                if (source) {
+                    const int cropLeft = static_cast<int>(taskbarRc.left - mi.rcMonitor.left);
+                    const int cropTop = static_cast<int>(taskbarRc.top - mi.rcMonitor.top);
+
+                    if (wpTile) {
+                        std::vector<uint32_t> full(static_cast<size_t>(srcW) * srcH);
+                        WICRect all{ 0, 0, static_cast<INT>(srcW), static_cast<INT>(srcH) };
+                        const UINT stride = srcW * 4;
+                        if (SUCCEEDED(source->CopyPixels(&all, stride, stride * srcH, reinterpret_cast<BYTE*>(full.data())))) {
+                            for (int y = 0; y < h; ++y) {
+                                const int sy = ((cropTop + y) % static_cast<int>(srcH) + static_cast<int>(srcH)) % static_cast<int>(srcH);
+                                for (int x = 0; x < w; ++x) {
+                                    const int sx = ((cropLeft + x) % static_cast<int>(srcW) + static_cast<int>(srcW)) % static_cast<int>(srcW);
+                                    outPixels[static_cast<size_t>(y) * w + x] = full[static_cast<size_t>(sy) * srcW + sx];
+                                }
+                            }
+                            ok = true;
+                        }
+                    } else {
+                        // Compute intersection of taskbar rect (in monitor coords) with scaled image placed at (offsetX, offsetY).
+                        const int srcX0 = cropLeft - offsetX;
+                        const int srcY0 = cropTop - offsetY;
+                        const int srcX1 = srcX0 + w;
+                        const int srcY1 = srcY0 + h;
+
+                        const int interX0 = std::max(0, srcX0);
+                        const int interY0 = std::max(0, srcY0);
+                        const int interX1 = std::min(static_cast<int>(scaledW), srcX1);
+                        const int interY1 = std::min(static_cast<int>(scaledH), srcY1);
+
+                        if (interX1 > interX0 && interY1 > interY0) {
+                            const int copyW = interX1 - interX0;
+                            const int copyH = interY1 - interY0;
+                            const int dstX = interX0 - srcX0;
+                            const int dstY = interY0 - srcY0;
+
+                            WICRect wrc{ interX0, interY0, copyW, copyH };
+                            const UINT stride = static_cast<UINT>(w) * 4;
+                            BYTE* dstPtr = reinterpret_cast<BYTE*>(outPixels.data() + static_cast<size_t>(dstY) * w + dstX);
+                            if (SUCCEEDED(source->CopyPixels(&wrc, stride, stride * static_cast<UINT>(copyH), dstPtr))) {
+                                ok = true;
+                            }
+                        }
+                    }
+
+                    if (ok && m_logger) {
+                        const uint32_t samplePx = outPixels[static_cast<size_t>(h / 2) * w + (w / 2)];
+                        m_logger->Log(
+                            L"BlurBackdrop decoded src='%s' img=%ux%u scaled=%ux%u mon=%dx%d style=%d tile=%d crop=(%d,%d,%d,%d) sample=(%u,%u,%u)",
+                            candidate.c_str(), srcW, srcH, scaledW, scaledH, monW, monH,
+                            wpStyle, wpTile ? 1 : 0, cropLeft, cropTop, w, h,
+                            (samplePx >> 16) & 0xFFu, (samplePx >> 8) & 0xFFu, samplePx & 0xFFu);
                     }
                 }
             }
         }
+
+        if (scaler) scaler->Release();
+        if (conv) conv->Release();
+        if (frame) frame->Release();
+        if (decoder) decoder->Release();
+        if (stream) stream->Release();
+        if (ok) {
+            break;
+        }
     }
 
-    if (scaler) scaler->Release();
-    if (conv) conv->Release();
-    if (frame) frame->Release();
-    if (decoder) decoder->Release();
     factory->Release();
     return ok;
 }
 
-void TaskbarBlurBackdrop::ReloadWallpaper() {
+void TaskbarBlurBackdrop::ReloadWallpaper(bool force) {
+    std::wstring curPath;
+    FILETIME curWriteTime{};
+    ULONGLONG curSize = 0;
+    const bool hasStamp = ReadWallpaperStamp(curPath, curWriteTime, curSize);
+
+    bool anyReloaded = false;
     for (auto& kv : m_entries) {
-        kv.second.hasBaseStrip = false;
-        kv.second.dirty = true;
+        OverlayEntry& entry = kv.second;
+        const bool pathChanged = (curPath != entry.wallpaperPath);
+        const bool sizeChanged = (curSize != entry.wallpaperFileSize);
+        const bool timeChanged = (hasStamp != entry.hasWallpaperStamp) ||
+            (CompareFileTime(&curWriteTime, &entry.wallpaperWriteTime) != 0);
+
+        if (force || pathChanged || sizeChanged || timeChanged || !entry.hasBaseStrip) {
+            entry.wallpaperPath = curPath;
+            entry.wallpaperWriteTime = curWriteTime;
+            entry.wallpaperFileSize = curSize;
+            entry.hasWallpaperStamp = hasStamp;
+            entry.baseStrip.clear();
+            entry.hasBaseStrip = false;
+            entry.dirty = true;
+            entry.loggedOnce = false;
+            anyReloaded = true;
+        }
     }
-    Tick();
+
+    if (anyReloaded && m_logger) {
+        m_logger->Log(L"BlurBackdrop ReloadWallpaper (force=%d path='%s' size=%llu hasStamp=%d entries=%zu)",
+                      force ? 1 : 0, curPath.c_str(),
+                      static_cast<unsigned long long>(curSize), hasStamp ? 1 : 0, m_entries.size());
+    }
+
+    if (anyReloaded || force) {
+        Tick();
+    }
+}
+
+bool TaskbarBlurBackdrop::CheckWallpaperChanged() {
+    if (m_entries.empty()) {
+        return false;
+    }
+    std::wstring curPath;
+    FILETIME curWriteTime{};
+    ULONGLONG curSize = 0;
+    const bool hasStamp = ReadWallpaperStamp(curPath, curWriteTime, curSize);
+
+    for (const auto& kv : m_entries) {
+        const OverlayEntry& entry = kv.second;
+        const bool changed = (curPath != entry.wallpaperPath) ||
+                             (curSize != entry.wallpaperFileSize) ||
+                             (hasStamp != entry.hasWallpaperStamp) ||
+                             (CompareFileTime(&curWriteTime, &entry.wallpaperWriteTime) != 0);
+        if (changed) {
+            ReloadWallpaper(true);
+            return true;
+        }
+    }
+    return false;
 }
 
 void TaskbarBlurBackdrop::DestroyEntry(OverlayEntry& entry) {
@@ -520,8 +873,12 @@ void TaskbarBlurBackdrop::RenderEntry(OverlayEntry& entry) {
 
     if (!captured) {
         if (!entry.hasBaseStrip) {
-            usedWallpaper = LoadWallpaperCrop(entry.taskbarHwnd, rc, w, h, entry.baseStrip);
+            entry.hasWallpaperStamp = ReadWallpaperStamp(entry.wallpaperPath, entry.wallpaperWriteTime, entry.wallpaperFileSize);
+            entry.baseStripIsWallpaper = LoadWallpaperCrop(entry.taskbarHwnd, rc, w, h, entry.wallpaperPath, entry.baseStrip);
             entry.hasBaseStrip = true;
+            usedWallpaper = entry.baseStripIsWallpaper;
+        } else {
+            usedWallpaper = entry.baseStripIsWallpaper;
         }
         std::memcpy(entry.pixels, entry.baseStrip.data(), static_cast<size_t>(w) * h * sizeof(uint32_t));
         captured = TRUE;

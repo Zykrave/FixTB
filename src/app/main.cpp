@@ -105,9 +105,11 @@ int WINAPI wWinMain(
     const bool resetCrashGuard = HasFlag(lpCmdLine, L"--reset-crash-guard");
 
     int exitCode = 0;
+    bool restartRequested = false;
     {
         fixtb::FixTBApp app;
         exitCode = app.Run(hInstance, forceLogging, resetCrashGuard, isStartupLaunch);
+        restartRequested = app.RestartRequested();
     }
 
     if (SUCCEEDED(coHr)) {
@@ -115,5 +117,32 @@ int WINAPI wWinMain(
     }
     ReleaseMutex(singleInstanceMutex);
     CloseHandle(singleInstanceMutex);
+
+    if (restartRequested) {
+        wchar_t exePath[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exePath, _countof(exePath)) > 0) {
+            std::wstring cmdLine = L"\"" + std::wstring(exePath) + L"\"";
+            if (forceLogging) {
+                cmdLine += L" --log";
+            }
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            PROCESS_INFORMATION pi{};
+            if (CreateProcessW(
+                    exePath,
+                    cmdLine.data(),
+                    nullptr,
+                    nullptr,
+                    FALSE,
+                    0,
+                    nullptr,
+                    nullptr,
+                    &si,
+                    &pi)) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+        }
+    }
     return exitCode;
 }

@@ -297,9 +297,11 @@ void SettingsWindow::Open(
 
 void SettingsWindow::CloseWithoutSaving() {
     if (!m_hwnd) {
+        FlushPendingSave();
         ReleaseGraphicsResources();
         return;
     }
+    FlushPendingSave();
     m_closing = true;
     HWND hwnd = m_hwnd;
     m_hwnd = nullptr;
@@ -311,6 +313,9 @@ void SettingsWindow::SyncFromTray(const AppSettings& current) {
     if (!m_hwnd) {
         return;
     }
+    // Cancel any pending debounced slider save so it cannot overwrite the newer tray state.
+    KillTimer(m_hwnd, kSliderSaveTimerId);
+    m_savePending = false;
     // Keep both draft and Cancel snapshot synced so Cancel never undoes a tray change.
     m_snapshot = current;
     m_draft = current;
@@ -1677,6 +1682,7 @@ void SettingsWindow::SelectDropdownItem(int index) {
     m_dropdown.open = false;
     RebuildLayout();
     EmitPreview();
+    SaveImmediately();
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
@@ -1729,6 +1735,7 @@ void SettingsWindow::UpdateSliderFromX(ControlId id, float dipX) {
 
     RebuildLayout();
     EmitPreview();
+    ScheduleDebouncedSave();
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
@@ -1745,48 +1752,52 @@ void SettingsWindow::ActivateControl(ControlId id) {
     case kCtrlNavExtras:     m_page = SettingsPage::Extras;     m_scrollY = 0.0f; m_dropdown.open = false; break;
     case kCtrlNavAbout:      m_page = SettingsPage::About;      m_scrollY = 0.0f; m_dropdown.open = false; break;
 
-    case kCtrlCardNormal:  m_draft.normalStyle.mode = TaskbarMode::Normal;  EmitPreview(); break;
-    case kCtrlCardClear:   m_draft.normalStyle.mode = TaskbarMode::Clear;   EmitPreview(); break;
-    case kCtrlCardAcrylic: m_draft.normalStyle.mode = TaskbarMode::Acrylic; EmitPreview(); break;
-    case kCtrlCardSolid:   m_draft.normalStyle.mode = TaskbarMode::Solid;   EmitPreview(); break;
+    case kCtrlCardNormal:  m_draft.normalStyle.mode = TaskbarMode::Normal;  EmitPreview(); SaveImmediately(); break;
+    case kCtrlCardClear:   m_draft.normalStyle.mode = TaskbarMode::Clear;   EmitPreview(); SaveImmediately(); break;
+    case kCtrlCardAcrylic: m_draft.normalStyle.mode = TaskbarMode::Acrylic; EmitPreview(); SaveImmediately(); break;
+    case kCtrlCardSolid:   m_draft.normalStyle.mode = TaskbarMode::Solid;   EmitPreview(); SaveImmediately(); break;
 
-    case kCtrlMaxCardUseSame: m_draft.maximizedMode = MaximizedMode::UseSame; EmitPreview(); break;
-    case kCtrlMaxCardNormal:  m_draft.maximizedMode = MaximizedMode::Normal;  EmitPreview(); break;
-    case kCtrlMaxCardClear:   m_draft.maximizedMode = MaximizedMode::Clear;   EmitPreview(); break;
-    case kCtrlMaxCardAcrylic: m_draft.maximizedMode = MaximizedMode::Acrylic; EmitPreview(); break;
-    case kCtrlMaxCardSolid:   m_draft.maximizedMode = MaximizedMode::Solid;   EmitPreview(); break;
+    case kCtrlMaxCardUseSame: m_draft.maximizedMode = MaximizedMode::UseSame; EmitPreview(); SaveImmediately(); break;
+    case kCtrlMaxCardNormal:  m_draft.maximizedMode = MaximizedMode::Normal;  EmitPreview(); SaveImmediately(); break;
+    case kCtrlMaxCardClear:   m_draft.maximizedMode = MaximizedMode::Clear;   EmitPreview(); SaveImmediately(); break;
+    case kCtrlMaxCardAcrylic: m_draft.maximizedMode = MaximizedMode::Acrylic; EmitPreview(); SaveImmediately(); break;
+    case kCtrlMaxCardSolid:   m_draft.maximizedMode = MaximizedMode::Solid;   EmitPreview(); SaveImmediately(); break;
 
     case kCtrlNormalColor:
         if (TrayIcon::PickColor(m_hwnd, m_draft.normalStyle.r, m_draft.normalStyle.g, m_draft.normalStyle.b)) {
             m_draft.normalStyle.noColor = 0;
             EmitPreview();
+            SaveImmediately();
         }
         break;
     case kCtrlNormalNoColor:
         m_draft.normalStyle.noColor = m_draft.normalStyle.noColor ? 0 : 1;
         EmitPreview();
+        SaveImmediately();
         break;
     case kCtrlMaxColor:
         if (TrayIcon::PickColor(m_hwnd, m_draft.maximizedColorR, m_draft.maximizedColorG, m_draft.maximizedColorB)) {
             m_draft.maximizedNoColor = false;
             EmitPreview();
+            SaveImmediately();
         }
         break;
     case kCtrlMaxNoColor:
         m_draft.maximizedNoColor = !m_draft.maximizedNoColor;
         EmitPreview();
+        SaveImmediately();
         break;
 
     case kCtrlMaxMode:
         OpenDropdown(*target);
         return;
 
-    case kCtrlStartWithWindows: m_draft.startWithWindows = !m_draft.startWithWindows; break;
-    case kCtrlEnableLogging:    m_draft.enableLogging = !m_draft.enableLogging; EmitPreview(); break;
-    case kCtrlCheckForUpdates:  m_draft.checkForUpdates = !m_draft.checkForUpdates; break;
-    case kCtrlVolumeControl:    m_draft.volumeControlEnabled = !m_draft.volumeControlEnabled; EmitPreview(); break;
-    case kCtrlDockAnimation:    m_draft.dockAnimationEnabled = !m_draft.dockAnimationEnabled; EmitPreview(); break;
-    case kCtrlShakeToFindCursor: m_draft.shakeToFindCursor = !m_draft.shakeToFindCursor; EmitPreview(); break;
+    case kCtrlStartWithWindows: m_draft.startWithWindows = !m_draft.startWithWindows; SaveImmediately(); break;
+    case kCtrlEnableLogging:    m_draft.enableLogging = !m_draft.enableLogging; EmitPreview(); SaveImmediately(); break;
+    case kCtrlCheckForUpdates:  m_draft.checkForUpdates = !m_draft.checkForUpdates; SaveImmediately(); break;
+    case kCtrlVolumeControl:    m_draft.volumeControlEnabled = !m_draft.volumeControlEnabled; EmitPreview(); SaveImmediately(); break;
+    case kCtrlDockAnimation:    m_draft.dockAnimationEnabled = !m_draft.dockAnimationEnabled; EmitPreview(); SaveImmediately(); break;
+    case kCtrlShakeToFindCursor: m_draft.shakeToFindCursor = !m_draft.shakeToFindCursor; EmitPreview(); SaveImmediately(); break;
     case kCtrlShakeBallColor: {
         uint8_t r = static_cast<uint8_t>((m_draft.shakeBallColor >> 16) & 0xFFu);
         uint8_t g = static_cast<uint8_t>((m_draft.shakeBallColor >> 8) & 0xFFu);
@@ -1794,6 +1805,7 @@ void SettingsWindow::ActivateControl(ControlId id) {
         if (TrayIcon::PickColor(m_hwnd, r, g, b)) {
             m_draft.shakeBallColor = (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
             EmitPreview();
+            SaveImmediately();
         }
         break;
     }
@@ -1902,7 +1914,33 @@ void SettingsWindow::EmitPreview() {
     }
 }
 
+void SettingsWindow::SaveImmediately() {
+    if (m_hwnd) {
+        KillTimer(m_hwnd, kSliderSaveTimerId);
+    }
+    m_savePending = false;
+    m_snapshot = m_draft;
+    if (m_callbacks.onSave) {
+        m_callbacks.onSave(m_draft);
+    }
+}
+
+void SettingsWindow::ScheduleDebouncedSave() {
+    m_savePending = true;
+    if (m_hwnd) {
+        SetTimer(m_hwnd, kSliderSaveTimerId, kSliderSaveDebounceMs, nullptr);
+    }
+}
+
+void SettingsWindow::FlushPendingSave() {
+    if (!m_savePending) {
+        return;
+    }
+    SaveImmediately();
+}
+
 void SettingsWindow::DoCommitAndClose() {
+    FlushPendingSave();
     const AppSettings committed = m_draft;
     auto cb = m_callbacks.onCommit;
     CloseWithoutSaving();
@@ -1990,6 +2028,12 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
+
+    case WM_TIMER:
+        if (wParam == kSliderSaveTimerId) {
+            FlushPendingSave();
+        }
+        return 0;
 
     case WM_MOUSEWHEEL: {
         const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
@@ -2116,6 +2160,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.normalStyle.a = static_cast<uint8_t>(((100 - nextPct) * 255 + 50) / 100);
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2124,6 +2169,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.normalStyle.blur = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.normalStyle.blur) + step, 0, 100));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2133,6 +2179,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.maximizedOpacity = static_cast<uint8_t>(((100 - nextPct) * 255 + 50) / 100);
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2141,6 +2188,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.maximizedBlur = static_cast<uint8_t>(std::clamp(static_cast<int>(m_draft.maximizedBlur) + step, 0, 100));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2149,6 +2197,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.dockHoverScalePct = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.dockHoverScalePct) + step, 105, 160));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2157,6 +2206,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.shakeBallSizePx = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeBallSizePx) + step, 48, 200));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2165,6 +2215,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.shakeTriggerMs = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeTriggerMs) + step, 150, 1000));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2173,6 +2224,7 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 m_draft.shakeHoldMs = static_cast<uint32_t>(std::clamp(static_cast<int>(m_draft.shakeHoldMs) + step, 200, 3000));
                 RebuildLayout();
                 EmitPreview();
+                ScheduleDebouncedSave();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
