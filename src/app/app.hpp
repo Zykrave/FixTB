@@ -22,8 +22,16 @@ public:
     ~FixTBApp();
 
     int Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, bool isStartupLaunch);
+    bool RestartRequested() const { return m_restartRequested; }
 
 private:
+    static constexpr UINT_PTR kWallpaperReloadTimerId = 0x46544257u;         // "FTBW"
+    static constexpr UINT kWallpaperReloadDelayMs = 300u;
+    static constexpr UINT_PTR kWallpaperReloadFollowupTimerId = 0x46544258u; // "FTBX"
+    static constexpr UINT kWallpaperReloadFollowupDelayMs = 1200u;
+    static constexpr UINT_PTR kHealthCheckTimerId = 0x46544248u;             // "FTBH"
+    static constexpr UINT kHealthCheckIntervalMs = 5000u;
+
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -34,6 +42,8 @@ private:
     void PublishSharedState(bool requestShutdown = false);
     void HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& monitors);
     void HandleTaskbarCreated();
+    void RunHealthCheck();
+    void ScheduleWallpaperReload(const wchar_t* reason);
     void HandleMenuCommand(UINT cmd);
 
     void TryAttachToExplorer(bool isRestart);
@@ -68,6 +78,7 @@ private:
     DWORD m_lastAttachedPid = 0;
     bool m_attachedThisRun = false;
     bool m_shuttingDown = false;
+    bool m_restartRequested = false;
 };
 
 } // namespace fixtb

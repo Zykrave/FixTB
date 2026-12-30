@@ -157,6 +157,8 @@ int FixTBApp::Run(HINSTANCE hInstance, bool forceLogging, bool resetCrashGuard, 
 
     StartWeeklyUpdateCheckAsync(m_settings, &m_logger);
 
+    SetTimer(m_hwnd, kHealthCheckTimerId, kHealthCheckIntervalMs, nullptr);
+
     PublishSharedState(false);
 
     if (m_settings.crashGuardTripped) {
@@ -334,10 +336,11 @@ void FixTBApp::HandleMonitorsChanged(const std::vector<TaskbarMonitorInfo>& moni
         return;
     }
     for (size_t i = 0; i < monitors.size(); ++i) {
-        m_logger.Log(L"Monitor[%zu] primary=%d maximized=%d",
+        m_logger.Log(L"Monitor[%zu] primary=%d maximized=%d (reason=%s)",
                      i,
                      monitors[i].isPrimary ? 1 : 0,
-                     monitors[i].isMaximized ? 1 : 0);
+                     monitors[i].isMaximized ? 1 : 0,
+                     monitors[i].maxReason ? monitors[i].maxReason : L"none");
     }
     PublishSharedState(false);
 }
@@ -348,7 +351,9 @@ void FixTBApp::HandleTaskbarCreated() {
                  currentPid, m_lastAttachedPid);
     m_tray.Create(m_hwnd, L"FixTB");
     UpdateTrayTooltip();
+    m_blur.DestroyAll();
     m_monitors.RefreshMonitors();
+    PublishSharedState(false);
 
     if (m_settings.crashGuardTripped) {
         m_logger.Log(L"Crash guard tripped; ignoring TaskbarCreated.");
@@ -475,12 +480,72 @@ void FixTBApp::OpenWelcomeWindow() {
         });
 }
 
+void FixTBApp::ScheduleWallpaperReload(const wchar_t* reason) {
+    if (!m_hwnd || m_shuttingDown) {
+        return;
+    }
+    m_logger.Log(L"Scheduling delayed wallpaper reload (%u ms + %u ms follow-up): %s",
+                 kWallpaperReloadDelayMs, kWallpaperReloadFollowupDelayMs, reason ? reason : L"unknown");
+    SetTimer(m_hwnd, kWallpaperReloadTimerId, kWallpaperReloadDelayMs, nullptr);
+    SetTimer(m_hwnd, kWallpaperReloadFollowupTimerId, kWallpaperReloadFollowupDelayMs, nullptr);
+}
+
+void FixTBApp::RunHealthCheck() {
+    if (m_shuttingDown) {
+        return;
+    }
+
+    bool needRefresh = false;
+    const auto& monitors = m_monitors.GetMonitors();
+    if (monitors.empty()) {
+        needRefresh = true;
+    } else {
+        for (const auto& mon : monitors) {
+            if (!mon.taskbarHwnd || !IsWindow(mon.taskbarHwnd)) {
+                needRefresh = true;
+                break;
+            }
+        }
+    }
+
+    if (needRefresh) {
+        m_logger.Log(L"HealthCheck detected stale/missing taskbar HWND; refreshing and re-attaching.");
+        m_blur.DestroyAll();
+        m_monitors.RefreshMonitors();
+        PublishSharedState(false);
+        if (!m_settings.crashGuardTripped) {
+            TryAttachToExplorer(false);
+        }
+    }
+
+    if (m_settings.shakeToFindCursor) {
+        m_cursorShake.EnsureHook();
+    }
+
+    if (m_blur.CheckWallpaperChanged()) {
+        m_logger.Log(L"HealthCheck detected wallpaper change; reloaded BlurBackdrop.");
+    }
+
+    m_monitors.RecalculateMaximizedState(false, nullptr);
+}
+
 void FixTBApp::OpenSettingsWindow() {
     SettingsWindowCallbacks cb{};
     cb.onPreview = [this](const AppSettings& draft) {
-        // In-memory live preview only — do NOT write settings.ini until OK.
         m_settings = draft;
         ApplyLiveSettings(m_settings);
+    };
+    cb.onSave = [this](const AppSettings& draft) {
+        const bool startupChanged = (draft.startWithWindows != IsStartWithWindowsEnabled());
+        m_settings = draft;
+        if (startupChanged) {
+            std::wstring err;
+            if (!SetStartWithWindows(m_settings.startWithWindows, err)) {
+                m_settings.startWithWindows = IsStartWithWindowsEnabled();
+                MessageBoxW(m_hwnd, err.c_str(), L"FixTB", MB_ICONERROR | MB_OK);
+            }
+        }
+        SaveSettings(m_settings);
     };
     cb.onCommit = [this](const AppSettings& committed) {
         const bool startupChanged = (committed.startWithWindows != IsStartWithWindowsEnabled());
@@ -562,58 +627,64 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         m_settings.normalStyle.mode = TaskbarMode::Normal;
         changed = true;
         break;
-    case kCmdModeClear:
-        m_settings.normalStyle.mode = TaskbarMode::Clear;
-        changed = true;
-        break;
     case kCmdModeAcrylic:
         m_settings.normalStyle.mode = TaskbarMode::Acrylic;
         changed = true;
         break;
-    case kCmdModeSolid:
-        m_settings.normalStyle.mode = TaskbarMode::Solid;
+    case kCmdNoColorToggle:
+        m_settings.normalStyle.noColor = m_settings.normalStyle.noColor ? 0 : 1;
         changed = true;
         break;
 
     case kCmdPickColor:
         if (TrayIcon::PickColor(m_hwnd, m_settings.normalStyle.r, m_settings.normalStyle.g, m_settings.normalStyle.b)) {
             m_settings.normalStyle.noColor = 0;
-            if (m_settings.normalStyle.mode == TaskbarMode::Normal || m_settings.normalStyle.mode == TaskbarMode::Clear) {
-                m_settings.normalStyle.mode = TaskbarMode::Solid;
-            }
+            m_settings.normalStyle.mode = TaskbarMode::Acrylic;
             changed = true;
         }
         break;
 
-    case kCmdOpacity100: m_settings.normalStyle.a = 255; changed = true; break;
-    case kCmdOpacity85:  m_settings.normalStyle.a = 217; changed = true; break;
-    case kCmdOpacity70:  m_settings.normalStyle.a = 179; changed = true; break;
-    case kCmdOpacity50:  m_settings.normalStyle.a = 128; changed = true; break;
-    case kCmdOpacity30:  m_settings.normalStyle.a = 77;  changed = true; break;
-    case kCmdOpacity15:  m_settings.normalStyle.a = 38;  changed = true; break;
+    case kCmdTrans0:   m_settings.normalStyle.a = 255; changed = true; break;
+    case kCmdTrans20:  m_settings.normalStyle.a = 204; changed = true; break;
+    case kCmdTrans40:  m_settings.normalStyle.a = 153; changed = true; break;
+    case kCmdTrans60:  m_settings.normalStyle.a = 102; changed = true; break;
+    case kCmdTrans80:  m_settings.normalStyle.a = 51;  changed = true; break;
+    case kCmdTrans100: m_settings.normalStyle.a = 0;   changed = true; break;
+
+    case kCmdBlur0:   m_settings.normalStyle.blur = 0;   changed = true; break;
+    case kCmdBlur25:  m_settings.normalStyle.blur = 25;  changed = true; break;
+    case kCmdBlur50:  m_settings.normalStyle.blur = 50;  changed = true; break;
+    case kCmdBlur75:  m_settings.normalStyle.blur = 75;  changed = true; break;
+    case kCmdBlur100: m_settings.normalStyle.blur = 100; changed = true; break;
 
     case kCmdMaxUseSame: m_settings.maximizedMode = MaximizedMode::UseSame; changed = true; break;
     case kCmdMaxNormal:  m_settings.maximizedMode = MaximizedMode::Normal;  changed = true; break;
-    case kCmdMaxClear:   m_settings.maximizedMode = MaximizedMode::Clear;   changed = true; break;
     case kCmdMaxAcrylic: m_settings.maximizedMode = MaximizedMode::Acrylic; changed = true; break;
-    case kCmdMaxSolid:   m_settings.maximizedMode = MaximizedMode::Solid;   changed = true; break;
+    case kCmdMaxNoColorToggle:
+        m_settings.maximizedNoColor = !m_settings.maximizedNoColor;
+        changed = true;
+        break;
 
     case kCmdMaxPickColor:
         if (TrayIcon::PickColor(m_hwnd, m_settings.maximizedColorR, m_settings.maximizedColorG, m_settings.maximizedColorB)) {
             m_settings.maximizedNoColor = false;
-            if (m_settings.maximizedMode != MaximizedMode::Acrylic && m_settings.maximizedMode != MaximizedMode::Solid) {
-                m_settings.maximizedMode = MaximizedMode::Solid;
-            }
+            m_settings.maximizedMode = MaximizedMode::Acrylic;
             changed = true;
         }
         break;
 
-    case kCmdMaxOpacity100: m_settings.maximizedOpacity = 255; changed = true; break;
-    case kCmdMaxOpacity85:  m_settings.maximizedOpacity = 217; changed = true; break;
-    case kCmdMaxOpacity70:  m_settings.maximizedOpacity = 179; changed = true; break;
-    case kCmdMaxOpacity50:  m_settings.maximizedOpacity = 128; changed = true; break;
-    case kCmdMaxOpacity30:  m_settings.maximizedOpacity = 77;  changed = true; break;
-    case kCmdMaxOpacity15:  m_settings.maximizedOpacity = 38;  changed = true; break;
+    case kCmdMaxTrans0:   m_settings.maximizedOpacity = 255; changed = true; break;
+    case kCmdMaxTrans20:  m_settings.maximizedOpacity = 204; changed = true; break;
+    case kCmdMaxTrans40:  m_settings.maximizedOpacity = 153; changed = true; break;
+    case kCmdMaxTrans60:  m_settings.maximizedOpacity = 102; changed = true; break;
+    case kCmdMaxTrans80:  m_settings.maximizedOpacity = 51;  changed = true; break;
+    case kCmdMaxTrans100: m_settings.maximizedOpacity = 0;   changed = true; break;
+
+    case kCmdMaxBlur0:   m_settings.maximizedBlur = 0;   changed = true; break;
+    case kCmdMaxBlur25:  m_settings.maximizedBlur = 25;  changed = true; break;
+    case kCmdMaxBlur50:  m_settings.maximizedBlur = 50;  changed = true; break;
+    case kCmdMaxBlur75:  m_settings.maximizedBlur = 75;  changed = true; break;
+    case kCmdMaxBlur100: m_settings.maximizedBlur = 100; changed = true; break;
 
     case kCmdVolumeControlToggle:
         m_settings.volumeControlEnabled = !m_settings.volumeControlEnabled;
@@ -626,14 +697,32 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         changed = true;
         break;
 
+    case kCmdShakeToFindCursorToggle:
+        m_settings.shakeToFindCursor = !m_settings.shakeToFindCursor;
+        m_cursorShake.Initialize(m_hInstance, m_hwnd, &m_logger);
+        m_cursorShake.SetAppearance(
+            m_settings.shakeBallSizePx,
+            m_settings.shakeBallColor,
+            m_settings.shakeTriggerMs,
+            m_settings.shakeHoldMs);
+        m_cursorShake.SetEnabled(m_settings.shakeToFindCursor);
+        changed = true;
+        break;
+
+    case kCmdCheckForUpdatesToggle:
+        m_settings.checkForUpdates = !m_settings.checkForUpdates;
+        changed = true;
+        break;
+
     case kCmdStartWithWindows: {
         const bool target = !m_settings.startWithWindows;
         std::wstring err;
         if (SetStartWithWindows(target, err)) {
             m_settings.startWithWindows = target;
+            SaveSettings(m_settings);
             m_logger.Log(L"Start with Windows set to %d", target ? 1 : 0);
             if (m_settingsWindow.IsOpen()) {
-                m_settingsWindow.SyncFromTray(m_settings);
+                m_settingsWindow.RefreshFromSettings(m_settings);
             }
         } else {
             MessageBoxW(m_hwnd, err.c_str(), L"FixTB", MB_ICONERROR | MB_OK);
@@ -655,6 +744,12 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         }
         break;
 
+    case kCmdRestart:
+        m_logger.Log(L"Restart FixTB requested from tray menu.");
+        m_restartRequested = true;
+        PostQuitMessage(0);
+        break;
+
     case kCmdExit:
         PostQuitMessage(0);
         break;
@@ -668,7 +763,7 @@ void FixTBApp::HandleMenuCommand(UINT cmd) {
         UpdateTrayTooltip();
         PublishSharedState(false);
         if (m_settingsWindow.IsOpen()) {
-            m_settingsWindow.SyncFromTray(m_settings);
+            m_settingsWindow.RefreshFromSettings(m_settings);
         }
     }
 }
@@ -715,6 +810,17 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             m_blur.Tick();
         } else if (wParam == CursorShakeFinder::kTimerId) {
             m_cursorShake.Tick();
+        } else if (wParam == kWallpaperReloadTimerId) {
+            KillTimer(hwnd, kWallpaperReloadTimerId);
+            m_logger.Log(L"Wallpaper reload timer fired; reloading backdrop.");
+            m_blur.ReloadWallpaper(true);
+        } else if (wParam == kWallpaperReloadFollowupTimerId) {
+            KillTimer(hwnd, kWallpaperReloadFollowupTimerId);
+            if (m_blur.CheckWallpaperChanged()) {
+                m_logger.Log(L"Wallpaper follow-up timer detected change; reloaded backdrop.");
+            }
+        } else if (wParam == kHealthCheckTimerId) {
+            RunHealthCheck();
         }
         return 0;
 
@@ -737,17 +843,29 @@ LRESULT FixTBApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_DISPLAYCHANGE:
         m_logger.Log(L"WM_DISPLAYCHANGE received.");
         m_monitors.RefreshMonitors();
+        m_blur.ReloadWallpaper(true);
+        RunHealthCheck();
         return 0;
+
+    case WM_POWERBROADCAST:
+        if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND) {
+            m_logger.Log(L"WM_POWERBROADCAST resume received (wParam=%llu).", static_cast<unsigned long long>(wParam));
+            RunHealthCheck();
+            ScheduleWallpaperReload(L"WM_POWERBROADCAST");
+        }
+        return TRUE;
 
     case WM_SETTINGCHANGE:
         if (wParam == SPI_SETDESKWALLPAPER) {
-            m_logger.Log(L"WM_SETTINGCHANGE (SPI_SETDESKWALLPAPER) received.");
-            m_blur.ReloadWallpaper();
-        } else if (lParam != 0) {
+            ScheduleWallpaperReload(L"SPI_SETDESKWALLPAPER");
+        } else if (lParam == 0) {
+            ScheduleWallpaperReload(L"WM_SETTINGCHANGE(null)");
+        } else {
             const wchar_t* param = reinterpret_cast<const wchar_t*>(lParam);
-            if (wcscmp(param, L"ImmersiveColorSet") == 0) {
-                m_logger.Log(L"WM_SETTINGCHANGE (ImmersiveColorSet) received.");
-                m_blur.ReloadWallpaper();
+            if (param[0] == L'\0') {
+                ScheduleWallpaperReload(L"WM_SETTINGCHANGE(empty)");
+            } else if (wcscmp(param, L"ImmersiveColorSet") == 0) {
+                ScheduleWallpaperReload(L"ImmersiveColorSet");
                 PublishSharedState(false);
             }
         }

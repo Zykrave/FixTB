@@ -12,6 +12,7 @@ struct TaskbarMonitorInfo {
     HMONITOR monitor = nullptr;
     bool isPrimary = false;
     bool isMaximized = false;
+    const wchar_t* maxReason = L"none";
     float widthDip = 0.0f;
     float heightDip = 0.0f;
 };

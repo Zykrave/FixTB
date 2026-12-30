@@ -13,41 +13,53 @@ enum MenuCommandId : UINT {
     kCmdOpenSettings = 1000,
 
     kCmdModeNormal = 1001,
-    kCmdModeClear,
-    kCmdModeAcrylic,
-    kCmdModeSolid,
-    kCmdPickColor,
+    kCmdModeAcrylic = 1002,
+    kCmdNoColorToggle = 1005,
+    kCmdPickColor = 1006,
 
-    kCmdOpacity100 = 1100,
-    kCmdOpacity85  = 1101,
-    kCmdOpacity70  = 1102,
-    kCmdOpacity50  = 1103,
-    kCmdOpacity30  = 1104,
-    kCmdOpacity15  = 1105,
+    kCmdTrans0 = 1100,
+    kCmdTrans20,
+    kCmdTrans40,
+    kCmdTrans60,
+    kCmdTrans80,
+    kCmdTrans100,
+
+    kCmdBlur0 = 1110,
+    kCmdBlur25,
+    kCmdBlur50,
+    kCmdBlur75,
+    kCmdBlur100,
 
     kCmdMaxUseSame = 1200,
     kCmdMaxNormal  = 1201,
-    kCmdMaxClear   = 1202,
-    kCmdMaxAcrylic = 1203,
-    kCmdMaxSolid   = 1204,
-    kCmdMaxPickColor = 1205,
+    kCmdMaxAcrylic = 1202,
+    kCmdMaxNoColorToggle = 1205,
+    kCmdMaxPickColor = 1206,
 
-    kCmdMaxOpacity100 = 1210,
-    kCmdMaxOpacity85  = 1211,
-    kCmdMaxOpacity70  = 1212,
-    kCmdMaxOpacity50  = 1213,
-    kCmdMaxOpacity30  = 1214,
-    kCmdMaxOpacity15  = 1215,
+    kCmdMaxTrans0 = 1210,
+    kCmdMaxTrans20,
+    kCmdMaxTrans40,
+    kCmdMaxTrans60,
+    kCmdMaxTrans80,
+    kCmdMaxTrans100,
+
+    kCmdMaxBlur0 = 1220,
+    kCmdMaxBlur25,
+    kCmdMaxBlur50,
+    kCmdMaxBlur75,
+    kCmdMaxBlur100,
 
     kCmdStartWithWindows = 1301,
     kCmdToggleLogging    = 1302,
     kCmdResetCrashGuard  = 1303,
+    kCmdCheckForUpdatesToggle = 1304,
 
-    // Extras (2, 6, 7, 9)
+    // Extras
     kCmdVolumeControlToggle = 1500,
-
     kCmdDockAnimToggle   = 1520,
+    kCmdShakeToFindCursorToggle = 1521,
 
+    kCmdRestart          = 1399,
     kCmdExit             = 1400
 };
 

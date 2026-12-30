@@ -89,6 +89,21 @@ void CursorShakeFinder::SetEnabled(bool enabled) {
     }
 }
 
+void CursorShakeFinder::EnsureHook() {
+    if (!m_enabled) {
+        return;
+    }
+    if (m_hook) {
+        return;
+    }
+    s_instance = this;
+    m_hook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandleW(nullptr), 0);
+    if (m_logger) {
+        m_logger->Log(L"CursorShakeFinder re-installed hook (ok=%d err=%lu)",
+                      m_hook ? 1 : 0, m_hook ? 0UL : GetLastError());
+    }
+}
+
 void CursorShakeFinder::Shutdown() {
     StopTimer();
     HideOverlay();

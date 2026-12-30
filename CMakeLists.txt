@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
 
-project(FixTB VERSION 0.1.0 LANGUAGES CXX)
+project(FixTB VERSION 0.1.1 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "FixTB only targets Windows 11 (x64).")

@@ -22,6 +22,7 @@ public:
     void Initialize(HINSTANCE hInstance, HWND timerOwnerHwnd, BoundedLogger* logger = nullptr);
     void SetAppearance(uint32_t sizePx, uint32_t colorRgb, uint32_t triggerMs = 350, uint32_t holdMs = 500);
     void SetEnabled(bool enabled);
+    void EnsureHook();
     bool IsEnabled() const { return m_enabled; }
     void Tick();
     void Shutdown();

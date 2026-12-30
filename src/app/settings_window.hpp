@@ -21,6 +21,8 @@ enum class SettingsPage : uint32_t {
 struct SettingsWindowCallbacks {
     // Applies live in-memory preview without writing settings.ini to disk.
     std::function<void(const AppSettings& draft)> onPreview;
+    // Persists settings immediately (used by toggles/pickers/debounced sliders).
+    std::function<void(const AppSettings& draft)> onSave;
     // Commits settings to disk (and updates HKCU Run if changed) on OK.
     std::function<void(const AppSettings& committed)> onCommit;
     // Restores snapshot settings in memory (no disk write) on Cancel / Close.
@@ -40,6 +42,7 @@ public:
     void Open(HINSTANCE hInstance, HWND ownerHwnd, const AppSettings& current, SettingsWindowCallbacks callbacks);
     void CloseWithoutSaving();
     void SyncFromTray(const AppSettings& current);
+    void RefreshFromSettings(const AppSettings& current) { SyncFromTray(current); }
     void SyncCrashGuardReset();
 
 private:
@@ -163,7 +166,13 @@ private:
     void NotifyAccessibilityFocus();
     LRESULT HandleGetObject(WPARAM wParam, LPARAM lParam);
 
+    static constexpr UINT_PTR kSliderSaveTimerId = 0x46544253u; // "FTBS"
+    static constexpr UINT kSliderSaveDebounceMs = 250u;
+
     void EmitPreview();
+    void SaveImmediately();
+    void ScheduleDebouncedSave();
+    void FlushPendingSave();
     void DoCommitAndClose();
     void DoCancelAndClose();
     static std::wstring GetWindowsBuildLabel();
@@ -187,6 +196,7 @@ private:
     float m_contentHeight = 0.0f;
     DropdownState m_dropdown{};
     bool m_closing = false;
+    bool m_savePending = false;
 
     // Direct2D / DirectWrite / WIC resources (created on open, released on close)
     ID2D1Factory* m_d2dFactory = nullptr;

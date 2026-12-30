@@ -1,7 +1,11 @@
 #include "monitor.hpp"
 
 #include <dwmapi.h>
+#include <algorithm>
+#include <cstdlib>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace fixtb {
 
@@ -83,14 +87,65 @@ bool IsFullscreenOnMonitor(HWND hwnd, HMONITOR mon, const RECT& rc) {
 }
 
 struct EnumMaxContext {
-    std::unordered_set<HMONITOR> maximizedMonitors;
+    std::unordered_map<HMONITOR, const wchar_t*> maxReasons;
+    std::unordered_map<HMONITOR, std::vector<std::pair<LONG, LONG>>> snappedIntervals;
     HWND excludeHwnd = nullptr;
+    DWORD ownPid = 0;
 };
+
+bool HasSnappedFullWidthCoverage(
+    HMONITOR mon,
+    std::vector<std::pair<LONG, LONG>>& intervals) {
+    if (!mon || intervals.empty()) {
+        return false;
+    }
+
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) {
+        return false;
+    }
+    const LONG workW = mi.rcWork.right - mi.rcWork.left;
+    if (workW <= 0) {
+        return false;
+    }
+
+    std::sort(intervals.begin(), intervals.end(),
+              [](const auto& a, const auto& b) {
+                  return a.first < b.first || (a.first == b.first && a.second < b.second);
+              });
+
+    LONG mergedStart = intervals[0].first;
+    LONG mergedEnd = intervals[0].second;
+    LONGLONG covered = 0;
+
+    for (size_t i = 1; i < intervals.size(); ++i) {
+        if (intervals[i].first <= mergedEnd) {
+            if (intervals[i].second > mergedEnd) {
+                mergedEnd = intervals[i].second;
+            }
+        } else {
+            covered += (mergedEnd - mergedStart);
+            mergedStart = intervals[i].first;
+            mergedEnd = intervals[i].second;
+        }
+    }
+    covered += (mergedEnd - mergedStart);
+
+    return (covered * 100) >= (static_cast<LONGLONG>(workW) * 88);
+}
 
 BOOL CALLBACK EnumWindowsForMaxProc(HWND hwnd, LPARAM lParam) {
     auto* ctx = reinterpret_cast<EnumMaxContext*>(lParam);
     if (ctx->excludeHwnd && hwnd == ctx->excludeHwnd) {
         return TRUE;
+    }
+    if (ctx->ownPid != 0) {
+        DWORD winPid = 0;
+        GetWindowThreadProcessId(hwnd, &winPid);
+        if (winPid == ctx->ownPid) {
+            return TRUE;
+        }
     }
     if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
         return TRUE;
@@ -122,8 +177,39 @@ BOOL CALLBACK EnumWindowsForMaxProc(HWND hwnd, LPARAM lParam) {
         return TRUE;
     }
 
-    if (IsZoomed(hwnd) || IsFullscreenOnMonitor(hwnd, mon, rc)) {
-        ctx->maximizedMonitors.insert(mon);
+    if (IsZoomed(hwnd)) {
+        ctx->maxReasons[mon] = L"zoomed";
+        return TRUE;
+    }
+    if (IsFullscreenOnMonitor(hwnd, mon, rc)) {
+        ctx->maxReasons[mon] = L"fullscreen";
+        return TRUE;
+    }
+
+    // Collect tall windows whose bottom reaches near the taskbar/work-area edge for side-by-side snap coverage.
+    if (ctx->maxReasons.find(mon) == ctx->maxReasons.end()) {
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi)) {
+            RECT frameRc = rc;
+            RECT dwmRc{};
+            if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &dwmRc, sizeof(dwmRc))) &&
+                (dwmRc.right - dwmRc.left) > 0 && (dwmRc.bottom - dwmRc.top) > 0) {
+                frameRc = dwmRc;
+            }
+
+            const LONG workH = mi.rcWork.bottom - mi.rcWork.top;
+            const LONG winH = frameRc.bottom - frameRc.top;
+            if (workH > 0 && winH > 0 &&
+                std::abs(frameRc.bottom - mi.rcWork.bottom) <= 32 &&
+                (static_cast<LONGLONG>(winH) * 100) >= (static_cast<LONGLONG>(workH) * 75)) {
+                const LONG left = std::max(frameRc.left, mi.rcWork.left);
+                const LONG right = std::min(frameRc.right, mi.rcWork.right);
+                if (right > left) {
+                    ctx->snappedIntervals[mon].emplace_back(left, right);
+                }
+            }
+        }
     }
     return TRUE;
 }
@@ -151,8 +237,9 @@ bool MonitorTracker::Start(HWND ownerHwnd, StateChangedCallback onChanged) {
         }
     };
 
-    // Foreground, minimize/restore
+    // Foreground, minimize/restore, move/size end (snap layouts / drag to edge)
     installHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND);
+    installHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND);
     installHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND);
 
     // Destroy, show, hide, location changes (maximize/unmaximize)
@@ -207,15 +294,27 @@ void MonitorTracker::RefreshMonitors() {
 void MonitorTracker::RecalculateMaximizedState(bool forceCallback, HWND excludeHwnd) {
     EnumMaxContext ctx;
     ctx.excludeHwnd = excludeHwnd;
+    ctx.ownPid = GetCurrentProcessId();
     EnumWindows(EnumWindowsForMaxProc, reinterpret_cast<LPARAM>(&ctx));
+
+    for (auto& kv : ctx.snappedIntervals) {
+        if (ctx.maxReasons.find(kv.first) == ctx.maxReasons.end() &&
+            HasSnappedFullWidthCoverage(kv.first, kv.second)) {
+            ctx.maxReasons[kv.first] = L"snapped";
+        }
+    }
 
     bool changed = forceCallback;
     for (auto& info : m_monitors) {
-        const bool nowMax = (info.monitor != nullptr) &&
-                            (ctx.maximizedMonitors.find(info.monitor) != ctx.maximizedMonitors.end());
+        const auto it = (info.monitor != nullptr) ? ctx.maxReasons.find(info.monitor) : ctx.maxReasons.end();
+        const bool nowMax = (it != ctx.maxReasons.end());
+        const wchar_t* newReason = nowMax ? it->second : L"none";
         if (info.isMaximized != nowMax) {
             info.isMaximized = nowMax;
+            info.maxReason = newReason;
             changed = true;
+        } else {
+            info.maxReason = newReason;
         }
     }
 
@@ -272,6 +371,7 @@ void MonitorTracker::HandleWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG 
     }
 
     if (event == EVENT_SYSTEM_FOREGROUND ||
+        event == EVENT_SYSTEM_MOVESIZEEND ||
         event == EVENT_SYSTEM_MINIMIZEEND ||
         event == EVENT_OBJECT_UNCLOAKED ||
         event == EVENT_OBJECT_SHOW) {

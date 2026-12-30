@@ -2,7 +2,7 @@
 ; MIT License - No administrator rights required.
 
 #define MyAppName "FixTB"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.1"
 #define MyAppPublisher "Zykrave"
 #define MyAppURL "https://github.com/Zykrave/FixTB"
 #define MyAppExeName "FixTB.exe"
